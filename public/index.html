@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PulseVerse</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- Lobby / avatar creator -->
+  <section id="lobby">
+    <div class="lobby-card">
+      <header>
+        <h1>PULSE<span>VERSE</span></h1>
+        <p>The concert where the whole world shows up.</p>
+      </header>
+
+      <div class="lobby-body">
+        <div class="preview-wrap">
+          <canvas id="preview"></canvas>
+          <button id="randomize" class="ghost">🎲 Randomize</button>
+        </div>
+
+        <div class="controls">
+          <label class="field">
+            <span>Username</span>
+            <input id="username" maxlength="16" placeholder="pick_a_name" autocomplete="off" spellcheck="false" />
+            <small id="name-status">3–16 letters, numbers or _</small>
+          </label>
+
+          <div class="group"><span>Head</span><div class="chips" data-key="head"></div></div>
+          <div class="group"><span>Eyes</span><div class="chips" data-key="eyes"></div></div>
+          <div class="group"><span>Headwear</span><div class="chips" data-key="hat"></div></div>
+          <div class="group"><span>Aura</span><div class="chips" data-key="aura"></div></div>
+          <div class="group"><span>Skin</span><div class="swatches" data-key="skin"></div></div>
+          <div class="group"><span>Outfit</span><div class="swatches" data-key="outfit"></div></div>
+          <div class="group"><span>Glow</span><div class="swatches" data-key="accent"></div></div>
+
+          <button id="join" class="primary" disabled>Join the show</button>
+          <small id="join-error" class="error"></small>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- In-show HUD -->
+  <section id="hud" hidden>
+    <div class="top-bar">
+      <div class="now-playing">
+        <div class="eq"><i></i><i></i><i></i><i></i></div>
+        <div><strong>NOVA</strong> · <span id="section-name">Intro</span></div>
+      </div>
+      <div class="pill" id="countdown"></div>
+      <div class="pill"><span id="player-count">1</span> fans · Stage <span id="room-id">1</span></div>
+      <button class="pill" id="mute">🔊</button>
+    </div>
+
+    <div id="chat">
+      <ul id="chat-log"></ul>
+      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat" autocomplete="off" />
+    </div>
+
+    <div class="emote-bar">
+      <button data-emote="dance">💃<kbd>1</kbd></button>
+      <button data-emote="wave">👋<kbd>2</kbd></button>
+      <button data-emote="cheer">🙌<kbd>3</kbd></button>
+      <button data-emote="heart">❤️<kbd>4</kbd></button>
+      <button data-emote="spin">🌀<kbd>5</kbd></button>
+    </div>
+
+    <div class="help">WASD / arrows move · Space jump · drag to look · 1–5 emotes</div>
+    <div id="banner"></div>
+  </section>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

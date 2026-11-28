@@ -1,0 +1,75 @@
+# PulseVerse 🎆
+
+**The concert where the whole world shows up.** A real-time multiplayer virtual concert in the browser. Fans from anywhere create an avatar, claim a unique username and join a shared, synced show with lasers, fireworks, a giant DJ and a "zero gravity" moment.
+
+| Avatar creator | Live show |
+|---|---|
+| ![Lobby](docs/lobby.png) | ![Drop](docs/the-drop.png) |
+
+## Run it
+
+```bash
+npm install
+npm start          # http://localhost:3000
+```
+
+Open it in two browser windows to see multiplayer. Add `?t=105` to the URL to jump this client to the drop (a dev tool for previewing sections).
+
+## What's in v0.1
+
+| Feature | How it works |
+|---|---|
+| **Avatar creator** | 4 heads × 4 eyes × 6 headwear × 4 auras × 24 colours, live 3D preview, randomize, remembered in localStorage |
+| **Unique usernames** | Live availability check (`/api/check-name`), enforced again on join (case-insensitive), released when a player leaves |
+| **Synced show** | Server owns the show clock; clients sync with NTP-style pings, so every fan hears and sees the same beat |
+| **Original music** | Synthesized live with the Web Audio API (no audio files, no copyright issues): a 3-min, 128 BPM track with intro, groove, breakdown, zero-G, riser, drop, outro and intermission countdown |
+| **Atmosphere** | Curved stage, 44 m LED wall, NOVA the robot DJ (face is a live equalizer), sweeping lasers, spotlights, fireworks on the drop, bloom glow, 36 ambient NPC fans |
+| **Zero Gravity** | During that section every fan floats at the same time, because it's driven by the shared clock |
+| **Social** | Chat (rate-limited, rendered as plain text), 5 emotes with floating emoji, name tags |
+| **Scaling basics** | Rooms ("Stages") cap at 60 fans and new ones open automatically; 15 Hz batched delta snapshots; per-socket flood guard |
+
+```
+server.js            HTTP + WebSocket hub: names, rooms, state snapshots, chat, clock
+public/js/show.js    Show timeline + Web Audio synth (shared by audio and visuals)
+public/js/stage.js   Arena, stage, DJ, lasers, fireworks, NPC crowd
+public/js/avatar.js  Avatar builder, name tags, beat-synced animation, emotes
+public/js/main.js    Lobby, networking, movement, camera, render loop
+```
+
+---
+
+## Roadmap ideas
+
+### Experience
+- **Real artists and licensed music**: stream a licensed track or a live DJ set (HLS or WebRTC) and send beat or cue markers alongside it, so visuals stay synced to real audio.
+- **Show director timeline**: a JSON cue sheet per show (lasers, colour palettes, camera moves, gravity, fireworks) so new concerts are data, not code.
+- **Signature moments**: world transforms (underwater, space, a city skyline), a crowd-wide jump that registers when 80% of fans press Space together, a "light your phone" sea of lights.
+- **Song requests and voting**: fans vote on the encore; the result is broadcast to every room.
+- **Collectibles**: an attendance badge per show, an exclusive outfit for attending live, and an emote unlocked at the drop.
+- **Friends and squads**: join a friend's room, party chat, spatial voice chat (WebRTC/LiveKit) that's louder for nearby players.
+- **Mobile**: on-screen joystick, lower-poly crowd and no bloom on weak GPUs, PWA install.
+- **Accessibility**: a photosensitivity mode (no strobes), captions for MC lines, colour-blind-safe palettes, a reduced-motion camera.
+
+### Creator tools
+- An avatar item editor with uploadable glTF accessories (with moderation).
+- Artist dashboard: schedule a show, upload a cue sheet, see live attendance.
+
+### Moderation and safety
+- A profanity filter on usernames and chat, report/mute/block, server-side moderation using Claude (see below).
+- Account system (OAuth) so names persist and bans stick.
+
+---
+
+## Scaling to a global audience
+
+1. **Shards are the unit of scale.** A "room" of about 50–100 fans is what one player can actually see. Millions attend by running thousands of identical rooms on the same clock (this is how big in-game concerts do it).
+2. **Stateless gateways + room servers.** Split this server into (a) a matchmaker/API (usernames, auth, room assignment) and (b) room servers that each host N rooms. Use Redis for the global name registry and room directory.
+3. **Region-aware matchmaking.** Deploy room servers in several regions (Fly.io, AWS GameLift, Hathora, Edgegap) and send fans to the nearest one. The show clock is just UTC plus an offset, so every region stays in sync for free.
+4. **Bandwidth.** Switch JSON to binary (MessagePack/FlatBuffers), quantise positions to int16, use interest management (only send nearby players at full rate), and use WebTransport/UDP later.
+5. **Rendering.** InstancedMesh for crowds, LOD and impostor sprites for distant fans, GPU particles, and adaptive quality based on FPS.
+6. **Global "together" feeling.** Aggregate cheers and emotes across all rooms through Redis pub/sub to show a worldwide counter ("2.3M fans are jumping!") and drive crowd-wide effects.
+7. **Ops.** Load-test with k6/artillery WebSocket scenarios, add metrics (concurrent users, tick time, RTT), autoscale on room count, use a CDN for static assets.
+
+## Security notes (already handled / still to do)
+- ✅ Names validated with a strict regex and globally unique; avatar fields allow-listed; positions clamped; chat stripped of control chars and rendered as text; per-socket message budget; 4 KB max payload.
+- ⬜ Add auth, a profanity filter, per-IP connection limits, server-side speed checks (anti-teleport), and TLS (`wss://`) behind a reverse proxy.
