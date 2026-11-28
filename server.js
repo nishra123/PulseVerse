@@ -37,6 +37,7 @@ function serveFile(res, root, rel) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url.pathname === '/api/check-name') {
     const name = url.searchParams.get('name') || '';
     const problem = validateName(name);

@@ -6,6 +6,12 @@
 |---|---|
 | ![Lobby](docs/lobby.png) | ![Drop](docs/the-drop.png) |
 
+## Play online
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nishra123/PulseVerse)
+
+One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
+
 ## Run it
 
 ```bash

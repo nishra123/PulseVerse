@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: pulseverse
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: ROOM_CAPACITY
+        value: 60
