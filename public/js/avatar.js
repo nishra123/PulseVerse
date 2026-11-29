@@ -201,6 +201,7 @@ export function buildAvatar(input) {
     arms.push({ shoulder, elbow, wrist, side: s });
   }
 
+  root.traverse(o => { if (o.isMesh) o.castShadow = true; }); // used when the tier has shadows
   root.add(contactShadow());
   root.userData = { rig, pelvis, spine, neck, head, legs, armL: arms[0], armR: arms[1], emote: null, emoteT: 0, style: Math.floor(Math.random() * 3) };
   return root;

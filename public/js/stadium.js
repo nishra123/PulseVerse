@@ -3,7 +3,8 @@
 // a front-of-stage barricade, textured floor and a night-sky dome.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { material } from './textures.js';
+import { material, getTextureQuality } from './textures.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 const GAP = 1.05;                 // radians left open behind the stage (stage faces +z from z=-32)
 const PHI_START = Math.PI + GAP / 2, PHI_LEN = Math.PI * 2 - GAP;
@@ -57,14 +58,29 @@ export class Stadium {
 
   buildFloor() {
     // event flooring over the pitch, concrete around it
-    const tiles = material('floor', '#1d1d22', { roughness: 0.6, metalness: 0.15 });
-    const field = new THREE.Mesh(new THREE.CircleGeometry(56, 72), tiles);
+    const tiles = material('floor', '#1d1d22', { roughness: 0.55, metalness: 0.15, size: getTextureQuality().floor });
+    const field = new THREE.Mesh(new THREE.CircleGeometry(56, 96), tiles);
     field.rotation.x = -Math.PI / 2;
+    field.receiveShadow = true;
     this.group.add(field);
+    this.field = field;
     const apron = material('concrete', '#3b3a40', { repeat: [30, 4] });
     const ring = new THREE.Mesh(new THREE.RingGeometry(56, 70, 72, 1), apron);
-    ring.rotation.x = -Math.PI / 2; ring.position.y = -0.01;
+    ring.rotation.x = -Math.PI / 2; ring.position.y = -0.01; ring.receiveShadow = true;
     this.group.add(ring);
+  }
+
+  /** Ultra: a real mirror under a semi-transparent tiled floor -> polished floor reflecting the show. */
+  setReflections(on, renderer) {
+    if (on && !this.mirror) {
+      const size = new THREE.Vector2(); renderer.getDrawingBufferSize(size);
+      this.mirror = new Reflector(new THREE.CircleGeometry(56, 96), { textureWidth: Math.min(1024, size.x * 0.5), textureHeight: Math.min(1024, size.y * 0.5), color: 0x5a5a66, clipBias: 0.003 });
+      this.mirror.rotation.x = -Math.PI / 2; this.mirror.position.y = -0.02;
+      this.group.add(this.mirror);
+    }
+    if (this.mirror) this.mirror.visible = on;
+    const m = this.field.material;
+    m.transparent = on; m.opacity = on ? 0.8 : 1; m.depthWrite = true; m.needsUpdate = true;
   }
 
   buildStands() {

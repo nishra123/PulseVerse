@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildAvatar, randomAvatar, animateAvatar, playEmote } from './avatar.js';
 import { Stadium } from './stadium.js';
-import { material } from './textures.js';
+import { material, getTextureQuality } from './textures.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -97,6 +98,7 @@ export class Stage {
     this.buildRoof();
     this.buildScreens();
     this.buildDJ();
+    this.buildImag();
     this.buildLasers();
     this.buildFireworks();
     this.buildHaze();
@@ -132,9 +134,9 @@ export class Stage {
     this.fascia = canvasTexture(1024, 32);
     this.fascia.t.wrapS = THREE.RepeatWrapping;
     const fasciaMat = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ffffff', emissiveMap: this.fascia.t, emissiveIntensity: 1.2, roughness: 0.5 });
-    const top = material('floor', '#121216', { roughness: 0.35, metalness: 0.3, repeat: 8, envMapIntensity: 0.35 });
+    const top = material('floor', '#121216', { roughness: 0.35, metalness: 0.3, repeat: 8, envMapIntensity: 0.35, size: getTextureQuality().floor });
     const deck = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 3, 96, 1, false, -Math.PI / 2, Math.PI), [fasciaMat, top, top]);
-    deck.position.y = 1.5;
+    deck.position.y = 1.5; deck.receiveShadow = true;
     g.add(deck);
     // back of the deck (flat side) so the stage is solid from every angle
     const back = new THREE.Mesh(new THREE.BoxGeometry(44, 3, 0.4), material('metal', '#2a2a30'));
@@ -244,6 +246,11 @@ export class Stage {
     frame.position.set(0, 14.5, -15.5);
     g.add(frame);
     // centre video screen above the DJ (YouTube video is mapped here when playing)
+    // the LED wall lights the stage, DJ and front rows with its own colours
+    RectAreaLightUniformsLib.init();
+    this.ledLight = new THREE.RectAreaLight('#ff3df2', 4, 50, 22);
+    this.ledLight.position.set(0, 14.5, -32 - 14.6); this.ledLight.lookAt(0, 6, 0);
+    this.scene.add(this.ledLight);
     this.videoScreen = new THREE.Mesh(new THREE.PlaneGeometry(19.2, 10.8), new THREE.MeshBasicMaterial({ color: '#000000' }));
     this.videoScreen.position.set(0, 18, -14.6);
     g.add(this.videoScreen);
@@ -260,6 +267,53 @@ export class Stage {
     const m = this.videoScreen.material;
     if (!this.centerTex) { this.centerTex = this.ledCv.t.clone(); this.centerTex.repeat.set(0.4, 0.5); this.centerTex.offset.set(0.3, 0.32); } // shares the canvas, shows its centre
     m.map = on ? null : this.centerTex; m.color.set(on ? '#000000' : '#ffffff'); m.needsUpdate = true;
+  }
+
+  /** Side "IMAG" screens fed by a live camera (DJ close-up / crowd shot), like stadium shows. */
+  buildImag() {
+    this.imagRT = new THREE.WebGLRenderTarget(640, 360, { type: THREE.HalfFloatType });
+    this.imagCam = new THREE.PerspectiveCamera(26, 16 / 9, 0.5, 400);
+    const mask = pixelMask(); mask.repeat.set(96, 54);
+    this.imagMat = new THREE.MeshBasicMaterial({ map: this.imagRT.texture, aoMap: mask, aoMapIntensity: 0.4 });
+    this.imagScreens = [];
+    for (const sx of [-1, 1]) {
+      const scr = new THREE.Group();
+      scr.position.set(sx * 41, 21, -2); scr.rotation.y = -sx * 0.32;
+      scr.add(new THREE.Mesh(new THREE.PlaneGeometry(17.6, 9.9), this.imagMat));
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(18.4, 10.7, 0.5), material('metal', '#141418')); fr.position.z = -0.3; scr.add(fr);
+      this.stage.add(scr);
+      this.imagScreens.push(scr);
+    }
+    this.imagEvery = 2; this.imagFrame = 0;
+  }
+
+  /** Render the live camera feed (call before the main render). */
+  renderImag(renderer, scene, show, t) {
+    if (!this.imagEvery) return;
+    if (this.imagFrame++ % this.imagEvery) return;
+    const shot = Math.floor(show.beat / 8) % 3, cam = this.imagCam;
+    const djHead = new THREE.Vector3(); this.dj.userData.head.getWorldPosition(djHead);
+    if (shot === 1) { cam.position.set(Math.sin(t * 0.2) * 6, 7, -20); cam.lookAt(0, 3, 25); cam.fov = 40; }                 // crowd shot from the stage
+    else { cam.position.set(Math.sin(t * 0.3) * 2.5 + (shot ? 3 : -2), djHead.y - 0.5, djHead.z + 14); cam.lookAt(djHead.x, djHead.y - (shot ? 3 : 1.2), djHead.z); cam.fov = shot ? 30 : 18; } // DJ close-up / mid shot
+    cam.updateProjectionMatrix();
+    for (const s of this.imagScreens) s.visible = false; // no feedback loop
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.imagRT); renderer.render(scene, cam); renderer.setRenderTarget(prev);
+    for (const s of this.imagScreens) s.visible = true;
+  }
+
+  /** Apply a graphics tier: area light, shadow map size, floor reflections. */
+  setQuality(spec, renderer) {
+    this.imagEvery = spec.imag;
+    this.imagMat.map = spec.imag ? this.imagRT.texture : this.centerTex || this.ledCv.t; this.imagMat.needsUpdate = true;
+    this.ledLight.visible = spec.area;
+    const w = this.wash;
+    w.castShadow = !!spec.shadows;
+    if (spec.shadows && w.shadow.mapSize.x !== spec.shadows) { w.shadow.mapSize.set(spec.shadows, spec.shadows); w.shadow.map?.dispose(); w.shadow.map = null; }
+    const cam = w.shadow.camera; // backlight shadows over the standing area and stage
+    Object.assign(cam, { left: -55, right: 55, top: 50, bottom: -50, near: 5, far: 170 }); cam.updateProjectionMatrix();
+    w.shadow.bias = -0.0004; w.shadow.normalBias = 0.03; w.shadow.radius = 3;
+    this.stadium.setReflections(!!spec.reflect, renderer);
   }
 
   /** Four world-space corners of the video screen (TL, TR, BR, BL). */
@@ -481,6 +535,8 @@ export class Stage {
     this.jogs.forEach(j => j.ring.material.color.copy(this.colB).multiplyScalar(0.5 + pulse));
     this.subCones.forEach(c => { c.scale.setScalar(1 + hit * 0.08); });
     this.hemi.color.copy(this.colA).multiplyScalar(0.45 + pulse * 0.4);
+    this.ledLight.color.copy(this.colA).lerp(this.colB, 0.5);
+    this.ledLight.intensity = sec.intermission ? 1.5 : 3 + hit * 5 * Math.min(1.2, cues.level);
     this.wash.color.copy(this.colB); this.wash.intensity = sec.intermission ? 0.2 : 0.5 + pulse * 1.3;
     this.stadium.update(dt, show, energy, t, this.colA, this.colB, this.nowPlaying, cues);
     this.stadium.ribbonMat.color.setScalar(0.55 + hit * 0.6 * Math.min(1, cues.level));

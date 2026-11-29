@@ -10,6 +10,7 @@ import { SyncedPlaylist, HostedPlaylist, hostedTracks } from './playlist.js';
 import { initEmotes, animFor } from './emotes.js';
 import { setTextureQuality } from './textures.js';
 import { LightDirector } from './director.js';
+import { Graphics, TIERS, TIER_INFO } from './graphics.js';
 
 /** A dark concert "room" with coloured stage glow and white rig lights, pre-filtered for PBR reflections. */
 function concertEnvironment(renderer) {
@@ -45,7 +46,8 @@ const store = {
 const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches);
 const isMobile = isTouch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 if (isTouch) document.body.classList.add('touch');
-const quality = { ratio: Math.min(devicePixelRatio, isMobile ? 1.5 : 2), min: isMobile ? 0.6 : 0.85, bloom: true, samples: isMobile ? 2 : 4 };
+// Graphics mode: ?q=ultra|high|medium|battery|auto (for testing) or the saved ⚙️ setting
+const savedGfx = new URLSearchParams(location.search).get('q') || store.get('pulseverse.gfx') || 'auto';
 
 // ---------------------------------------------------------------------------
 // Networking + clock sync
@@ -53,7 +55,8 @@ const quality = { ratio: Math.min(devicePixelRatio, isMobile ? 1.5 : 2), min: is
 const clock = { offset: 0, epoch: Date.now(), samples: [] };
 // ?t=<seconds> shifts this client's show clock (dev tool to preview any section)
 const devShift = Number(new URLSearchParams(location.search).get('t')) || 0;
-const showTime = () => (Date.now() + clock.offset - clock.epoch) / 1000 + devShift;
+const freezeAt = new URLSearchParams(location.search).has('at') ? Number(new URLSearchParams(location.search).get('at')) : null; // dev: freeze the show for screenshots
+const showTime = () => freezeAt ?? (Date.now() + clock.offset - clock.epoch) / 1000 + devShift;
 
 let ws;
 const handlers = {};
@@ -80,43 +83,25 @@ handlers.pong = m => {
 // ---------------------------------------------------------------------------
 const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(quality.ratio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-setTextureQuality({ size: isMobile ? 256 : 512, anisotropy: Math.min(isMobile ? 4 : 16, renderer.capabilities.getMaxAnisotropy()) });
+setTextureQuality({ size: isMobile && savedGfx !== 'ultra' ? 256 : 512, anisotropy: Math.min(isMobile ? 8 : 16, renderer.capabilities.getMaxAnisotropy()), floor: isMobile ? 512 : 1024 });
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 camera.position.set(0, 8, 40);
 scene.environment = concertEnvironment(renderer); // reflections on metal, gloss and leather
 const stage = new Stage(scene, { npcs: isMobile ? 10 : 24, mobile: isMobile });
 
-// MSAA render target: post-processing bypasses the canvas' own anti-aliasing
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: quality.samples }));
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 0.35);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+// Rendering pipeline with quality tiers (effects scale down before resolution does)
+const gfx = new Graphics(renderer, scene, camera, { mobile: isMobile, onTier: (tier, spec) => stage.setQuality(spec, renderer) });
+gfx.setMode(savedGfx);
 
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(quality.ratio);
-  composer.setPixelRatio(quality.ratio);
-  renderer.setSize(w, h, false); composer.setSize(w, h);
-  if (isMobile) bloom.setSize(w / 2, h / 2); // half-res glow on phones
+  gfx.resize();
   camera.aspect = w / h; camera.fov = w < h ? 75 : 62; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
-
-// Adaptive quality: drop resolution, then bloom, if the device can't keep up.
-const perf = { frames: 0, since: performance.now() };
-function adaptQuality(now) {
-  perf.frames++;
-  if (now - perf.since < 2500) return;
-  const fps = (perf.frames * 1000) / (now - perf.since);
-  perf.frames = 0; perf.since = now;
-  if (fps < 40 && quality.ratio > quality.min) { quality.ratio = Math.max(quality.min, quality.ratio - 0.25); resize(); }
-  else if (fps < 28 && quality.bloom) { quality.bloom = false; bloom.enabled = false; }
-}
 
 // ---------------------------------------------------------------------------
 // Lobby: username, vibe and avatar customiser with live 3D preview
@@ -522,6 +507,17 @@ function placeVideo() {
   tile.style.transform = quadMatrix(VW, VH, pts);
 }
 
+// ⚙️ Graphics menu
+$('gfx-btn').onclick = () => showModal((card, close) => {
+  card.append(el('h2', { textContent: 'Graphics' }), el('p', { className: 'hint', textContent: `Now: ${TIER_INFO[gfx.tier].label} · ${gfx.fps ? Math.round(gfx.fps) + ' fps · ' : ''}${Math.round(innerWidth * gfx.ratio)}×${Math.round(innerHeight * gfx.ratio)} px` }));
+  const opts = [['auto', 'Auto (recommended)', 'Best quality your device can keep smooth'], ...[...TIERS].reverse().map(t => [t, TIER_INFO[t].label, TIER_INFO[t].desc])];
+  for (const [mode, label, desc] of opts) {
+    card.append(el('button', { className: 'btn' + (gfx.mode === mode ? ' go' : ''), onclick: () => { gfx.setMode(mode); store.set('pulseverse.gfx', mode); close(); toast(`Graphics: ${label}`); } },
+      el('div', { textContent: label }), el('small', { textContent: desc, style: 'display:block;font-weight:400;opacity:.75' })));
+  }
+  card.append(el('button', { className: 'btn', textContent: 'Close', onclick: close }));
+}, 'gfx');
+
 $('fullscreen').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -858,9 +854,9 @@ function frame(now) {
   }
   const energy = music.energy() || st.section.energy * (0.45 + Math.pow(1 - (st.beat % 1), 3) * 0.4);
 
-  const cues = director.update(dt, st);
+  // frozen dev clock (screenshots): no audio flows, so light from the beat position instead
+  const cues = freezeAt != null ? undefined : director.update(dt, st);
   stage.update(dt, st, energy, t, cues);
-  bloom.strength = 0.45 + Math.pow(1 - (st.beat % 1), 2) * 0.35 * st.section.energy;
 
   if (st.section.name !== lastSection) {
     if (me && lastSection) bannerFor(st.section);
@@ -906,9 +902,10 @@ function frame(now) {
     if (f.life <= 0) { f.obj.remove(f.s); floaters.splice(i, 1); }
   }
 
-  if (quality.bloom) composer.render(); else renderer.render(scene, camera);
+  stage.renderImag(renderer, scene, st, t);
+  gfx.render(t, 0.42 + stage.cues.kick * 0.3 * Math.min(1.2, stage.cues.level));
   placeVideo();
-  adaptQuality(now);
+  window.__pulse && window.__pulse.frames++;
   requestAnimationFrame(frame);
 }
 
@@ -953,4 +950,4 @@ function updateMe(dt, st) {
 
 connect();
 requestAnimationFrame(frame);
-window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, quality, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; }, stage, director, get cues() { return stage.cues; }, playlistPos: () => playlist?.position?.() ?? null };
+window.__pulse = { frames: 0, place(x, z, yaw, pitch = 0.22) { if (me) { me.obj.position.set(x, 0, z); camYaw = yaw; camPitch = pitch; } }, showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, gfx, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; }, stage, director, get cues() { return stage.cues; }, playlistPos: () => playlist?.position?.() ?? null };

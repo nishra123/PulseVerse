@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 const cache = new Map();
-let QUALITY = { size: 256, anisotropy: 4 };
+let QUALITY = { size: 256, anisotropy: 4, floor: 512 };
 let seed = 1;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
@@ -155,7 +155,7 @@ const KINDS = {
       const dots = (Math.hypot((x % 16) - 8, (y % 16) - 8) < 3) ? 0.25 : 0;
       h[y * size + x] = edge * (0.6 + dots + n[y * size + x] * 0.15);
     }
-    return { map: paintMap(size, h, base, 0.18), h, strength: 1.6, repeat: 22, roughness: 0.7 };
+    return { map: paintMap(size, h, base, 0.1), h, strength: 1.0, repeat: 22, roughness: 0.7 };
   },
   // brushed steel for truss and towers
   metal(size, base) {

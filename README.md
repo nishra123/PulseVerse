@@ -20,6 +20,27 @@
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
 
+## What's new in v0.6: graphics
+
+**Sharp by default.** Earlier versions lowered the rendering resolution whenever the frame rate dipped, so phones often rendered at about half resolution and looked blurry. Now a quality system turns off *effects* first and keeps native resolution (up to 2× on desktop, 1.5× on phones). Only **Battery saver** renders at 1×.
+
+Pick a mode under ⚙️ (or add `?q=ultra|high|medium|battery` to the URL):
+
+| | Ultra | High | Medium | Battery saver |
+|---|---|---|---|---|
+| Resolution | native, max 2× | native, max 2× | native, max 1.5× | 1× |
+| Anti-aliasing | 4× MSAA | 4× MSAA | 2× MSAA | off |
+| Soft shadows (crowd & DJ, from the stage backlight) | 2048 px | 1024 px | – | – |
+| LED wall lights the stage (area light) | ✓ | ✓ | ✓ | – |
+| Mirror floor reflections | ✓ | – | – | – |
+| Ambient occlusion (GTAO) | ✓ | – | – | – |
+| Live-camera side screens (DJ close-ups / crowd shots) | every frame | every 2nd | every 3rd | visuals only |
+| Colour grade, vignette, film grain | ✓ | ✓ | ✓ | – |
+
+**Auto** (the default) starts at High on desktops and Medium on phones, steps effects down if the frame rate drops below 28 fps and back up when there is headroom. Floors use 1024 px textures on desktop.
+
+![Ultra](docs/hd-ultra.png)
+
 ## What's new in v0.5
 
 ### 📺 YouTube video on the stadium screen (no more pop-up)
