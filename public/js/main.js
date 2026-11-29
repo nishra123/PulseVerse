@@ -11,6 +11,7 @@ import { initEmotes, animFor } from './emotes.js';
 import { setTextureQuality } from './textures.js';
 import { LightDirector } from './director.js';
 import { Graphics, TIERS, TIER_INFO } from './graphics.js';
+import { ShowFX } from './fx.js';
 
 /** A dark concert "room" with coloured stage glow and white rig lights, pre-filtered for PBR reflections. */
 function concertEnvironment(renderer) {
@@ -91,6 +92,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 camera.position.set(0, 8, 40);
 scene.environment = concertEnvironment(renderer); // reflections on metal, gloss and leather
 const stage = new Stage(scene, { npcs: isMobile ? 10 : 24, mobile: isMobile });
+const fx = new ShowFX(scene, { mobile: isMobile, stage, stadium: stage.stadium });
 
 // Rendering pipeline with quality tiers (effects scale down before resolution does)
 const gfx = new Graphics(renderer, scene, camera, { mobile: isMobile, onTier: (tier, spec) => stage.setQuality(spec, renderer) });
@@ -902,6 +904,9 @@ function frame(now) {
     if (f.life <= 0) { f.obj.remove(f.s); floaters.splice(i, 1); }
   }
 
+  const bpm = playlist ? beatGrid.bpm : show.genre.bpm;
+  const crowdPos = me ? [me.obj.position, ...[...others.values()].map(o => o.obj.position)] : [];
+  fx.update(dt, st, stage.cues, t, stage.colA, stage.colB, bpm, crowdPos);
   stage.renderImag(renderer, scene, st, t);
   gfx.render(t, 0.42 + stage.cues.kick * 0.3 * Math.min(1.2, stage.cues.level));
   placeVideo();
@@ -950,4 +955,4 @@ function updateMe(dt, st) {
 
 connect();
 requestAnimationFrame(frame);
-window.__pulse = { frames: 0, place(x, z, yaw, pitch = 0.22) { if (me) { me.obj.position.set(x, 0, z); camYaw = yaw; camPitch = pitch; } }, showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, gfx, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; }, stage, director, get cues() { return stage.cues; }, playlistPos: () => playlist?.position?.() ?? null };
+window.__pulse = { frames: 0, place(x, z, yaw, pitch = 0.22) { if (me) { me.obj.position.set(x, 0, z); camYaw = yaw; camPitch = pitch; } }, showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, gfx, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; }, stage, fx, director, get cues() { return stage.cues; }, playlistPos: () => playlist?.position?.() ?? null };

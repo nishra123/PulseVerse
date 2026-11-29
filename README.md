@@ -20,6 +20,27 @@
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
 
+## What's new in v0.7: stadium-show atmosphere and more human fans
+
+### 🎆 Show effects, cued by the music
+A show controller (`public/js/fx.js`) turns the light director's cues (kick, snare, level, build-up, drop, phrase) into stadium effects:
+
+| Effect | When it fires |
+|---|---|
+| **LED wristbands** on every fan in the stands (~2,600) | always on: sparkles in quiet parts, waves sweeping round the bowl, left/right splits, pulses on the kick, rainbow after a drop, full white flash on the drop |
+| **Flame jets** (8 along the stage front, with fire light on the stage and crowd) | chase across the stage for 2 bars on a drop; full line every 4 bars when it's pumping |
+| **CO₂ cannons** | blast on drops and phrase starts; short puffs as a build-up peaks |
+| **Fireworks** (peony, ring, golden willow, crackle) | launched from the stadium rim so they **burst exactly on the downbeat**: launch time = burst time − flight time |
+| **Confetti cannons** | on drops; confetti flutters down and settles on the floor |
+| **Giant balloons** | bounce over the crowd all show; walk into one to knock it |
+| **Searchlights** | sweep the sky from the stadium roof, faster when it's loud |
+
+The stand crowd turns into silhouettes while the show runs (so the wristbands glow), and lights up again between shows when the floodlights come on.
+
+### 🧍 More human fans and DJ
+Muscle-shaped tapered limbs, trapezius muscles, a sculpted head (jaw, chin, cheekbones), 3D eyeballs that glance around, nose with bridge and nostrils, five-finger hands, rounded sneakers, skin with a soft sub-surface sheen, glossy hair, fabric creases, T-shirt/hoodie prints, and idle life (breathing, weight shifts, looking around).
+> GTA-level people are photo-scanned characters made by large art teams. The next big step here would be loading licensed rigged 3D characters (glTF) in place of the generated bodies.
+
 ## What's new in v0.6: graphics
 
 **Sharp by default.** Earlier versions lowered the rendering resolution whenever the frame rate dipped, so phones often rendered at about half resolution and looked blurry. Now a quality system turns off *effects* first and keeps native resolution (up to 2× on desktop, 1.5× on phones). Only **Battery saver** renders at 1×.

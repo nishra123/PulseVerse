@@ -2,6 +2,8 @@
 // dressed with procedurally textured clothing, a painted face and hairstyles.
 import * as THREE from 'three';
 import { material, surface, getTextureQuality } from './textures.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export const SCHEMA = await (await fetch('/js/avatar-schema.json')).json();
 
@@ -107,6 +109,101 @@ const cached = (k, f) => { if (!geoCache.has(k)) geoCache.set(k, f()); return ge
 function limbGeo(r, len) {
   return cached(`limb${r.toFixed(4)}:${len}`, () => { const g = new THREE.CapsuleGeometry(r, len, 6, 14); g.translate(0, -(len / 2 + r * 0.6), 0); return g; });
 }
+/** Tapered, muscle-shaped limb hanging down from its joint: profile = [[t (0..1 along length), radius factor], ...]. */
+function taperGeo(key, len, r, profile) {
+  return cached(`taper:${key}:${len}:${r.toFixed(4)}`, () => {
+    const pts = [new THREE.Vector2(0, r * 0.35)];
+    for (const [t, k] of profile) pts.push(new THREE.Vector2(r * k, -t * len));
+    pts.push(new THREE.Vector2(0, -len - r * profile[profile.length - 1][1] * 0.35));
+    return new THREE.LatheGeometry(pts, 18);
+  });
+}
+const THIGH = [[0, 0.9], [0.06, 1.0], [0.3, 0.97], [0.6, 0.82], [0.88, 0.66], [1, 0.62]];
+const CALF = [[0, 0.78], [0.12, 0.86], [0.3, 1.0], [0.55, 0.84], [0.85, 0.56], [1, 0.5]];
+const UPPER_ARM = [[0, 0.95], [0.2, 1.0], [0.45, 1.02], [0.8, 0.82], [1, 0.76]];
+const FOREARM = [[0, 0.88], [0.2, 0.98], [0.5, 0.86], [0.85, 0.66], [1, 0.6]];
+
+/** Human head: sphere sculpted into a skull with jaw, chin and cheekbones (UVs kept for the face texture). */
+function headGeo() {
+  return cached('head2', () => {
+    const g = new THREE.SphereGeometry(0.115, 56, 40), p = g.attributes.position, R = 0.115;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const ny = y / R, front = Math.max(0, z / R);
+      if (ny < 0) { const k = Math.pow(-ny, 1.4); x *= 1 - 0.3 * k; z *= 1 - 0.08 * k * (1 - front); }       // jaw tapers
+      if (ny < -0.55 && z > 0) z += 0.014 * front * (-ny - 0.55) / 0.45;                                       // chin
+      x *= 1 + 0.05 * Math.exp(-(((ny + 0.05) / 0.22) ** 2)) * front;                                         // cheekbones
+      if (z < 0 && ny > -0.3) z *= 1.07;                                                                        // back of the skull
+      if (ny > 0.25 && z > 0) z *= 1 - 0.04 * (ny - 0.25);                                                      // flatter forehead
+      p.setXYZ(i, x, y, z);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/** Five-finger hand (palm + two-segment fingers + thumb), gently curled, merged into one mesh. */
+function handGeo(side) {
+  return cached('hand2:' + side, () => {
+    const parts = [];
+    const palm = new RoundedBoxGeometry(0.072, 0.085, 0.03, 3, 0.012); palm.translate(0, -0.05, 0); parts.push(palm);
+    for (let f = 0; f < 4; f++) {
+      const len = [0.05, 0.056, 0.053, 0.042][f], x = -0.026 + f * 0.0175;
+      const a = new THREE.CapsuleGeometry(0.0085, len * 0.55, 3, 6); a.translate(0, -len * 0.3, 0); a.rotateX(0.35); a.translate(x, -0.093, 0.002); parts.push(a);
+      const b = new THREE.CapsuleGeometry(0.0078, len * 0.45, 3, 6); b.translate(0, -len * 0.25, 0); b.rotateX(0.9); b.translate(x, -0.093 - len * 0.48, 0.016); parts.push(b);
+    }
+    const th = new THREE.CapsuleGeometry(0.01, 0.035, 3, 6); th.translate(0, -0.02, 0); th.rotateZ(0.7); th.rotateY(0.5); th.translate(0.034, -0.04, 0.012); parts.push(th);
+    const g = mergeGeometries(parts.map(x => (x.index ? x.toNonIndexed() : x)));
+    if (side > 0) g.scale(-1, 1, 1); // mirror so both thumbs point forward
+    return g;
+  });
+}
+
+/** Eyeball texture: sclera, iris (with radial fibres), pupil, glint. Equirect, looking along +z (u = 0.25). */
+const eyeCache = new Map();
+function eyeMaterial(color) {
+  if (eyeCache.has(color)) return eyeCache.get(color);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3efe9'; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = 'rgba(200,80,80,0.15)'; for (let i = 0; i < 14; i++) { g.beginPath(); g.moveTo(Math.random() * 256, Math.random() * 128); g.lineTo(64, 64); g.stroke(); }
+  const cx = 64, cy = 64, ir = 18;
+  const gr = g.createRadialGradient(cx, cy, 2, cx, cy, ir); gr.addColorStop(0, shade(color, 0.5)); gr.addColorStop(0.6, color); gr.addColorStop(1, shade(color, 0.35));
+  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, ir * 0.62, ir, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.12)'; for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; g.beginPath(); g.moveTo(cx + Math.cos(a) * 4, cy + Math.sin(a) * 6); g.lineTo(cx + Math.cos(a) * ir * 0.6, cy + Math.sin(a) * ir); g.stroke(); }
+  g.fillStyle = '#080605'; g.beginPath(); g.ellipse(cx, cy, 4.5, 7, 0, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshPhysicalMaterial({ map: t, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
+  eyeCache.set(color, m);
+  return m;
+}
+
+/** Skin: physically based with a soft red sheen that fakes light scattering under the skin. */
+function skinMaterial(map, normalMap, skinHex) {
+  return new THREE.MeshPhysicalMaterial({ map, normalMap, roughness: 0.52, sheen: 0.45, sheenRoughness: 0.5, sheenColor: new THREE.Color(skinHex).lerp(new THREE.Color('#ff6a5a'), 0.45) });
+}
+
+/** A graphic print for T-shirts / hoodies (deterministic per look). */
+const printCache = new Map();
+function printTexture(seed, base) {
+  const key = seed % 5 + base;
+  if (printCache.has(key)) return printCache.get(key);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), ink = new THREE.Color(base).getHSL({}).l > 0.5 ? '#16161c' : '#f4f4f4';
+  g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = 6; g.textAlign = 'center';
+  switch (seed % 5) {
+    case 0: { const gr = g.createLinearGradient(0, 20, 0, 100); gr.addColorStop(0, '#ffcc33'); gr.addColorStop(1, '#ff3d7f'); g.fillStyle = gr; g.beginPath(); g.arc(64, 64, 40, 0, Math.PI * 2); g.fill(); g.fillStyle = base; for (let i = 0; i < 4; i++) g.fillRect(20, 66 + i * 9, 88, 4); break; }
+    case 1: g.font = 'bold 34px system-ui'; g.fillText('PULSE', 64, 60); g.font = 'bold 16px system-ui'; g.fillText('WORLD TOUR', 64, 84); break;
+    case 2: g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 18 : 44; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.closePath(); g.stroke(); break;
+    case 3: g.font = 'bold 54px system-ui'; g.fillText('26', 64, 84); break;
+    default: g.beginPath(); g.arc(64, 64, 38, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(40, 64); g.lineTo(88, 64); g.moveTo(64, 40); g.lineTo(64, 88); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
+  printCache.set(key, m);
+  return m;
+}
+
 const lathe = (key, points) => cached(key, () => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 28));
 const HIPS_PROFILE = [[0.02, -0.09], [0.1, -0.085], [0.15, -0.04], [0.163, 0.04], [0.155, 0.15]];
 const CHEST_PROFILE = [[0.155, 0.13], [0.146, 0.2], [0.158, 0.3], [0.178, 0.4], [0.182, 0.47], [0.165, 0.52], [0.11, 0.56], [0.05, 0.58]];
@@ -122,14 +219,16 @@ export function buildAvatar(input) {
   const rig = new THREE.Group(); root.add(rig);
   rig.scale.setScalar(HEIGHT[o.height]);
 
-  const skin = material('skin', o.skin);
+  const skinSurf = surface('skin', o.skin);
+  const skin = skinMaterial(skinSurf.map, skinSurf.normalMap, o.skin);
   const topKind = { tshirt: 'cotton', tank: 'cotton', hoodie: 'fleece', leather: 'leather', flannel: 'flannel' }[o.top];
   const top = material(topKind, o.top === 'leather' ? shade(o.topColor, 0.35) : o.topColor);
   const botKind = { jeans: 'denim', joggers: 'fleece', shorts: 'cotton', skirt: 'cotton' }[o.bottom];
   const bottom = material(botKind, o.bottomColor);
   const shoe = material(o.shoes === 'boots' ? 'leather' : 'cotton', o.shoes === 'boots' ? shade(o.shoeColor, 0.55) : o.shoeColor);
   const sole = plain(o.shoes === 'boots' ? '#1a1412' : '#f3f3f0', { roughness: 0.8 });
-  const hairMat = material('hair', o.hairColor, { side: THREE.DoubleSide });
+  const hs = surface('hair', o.hairColor);
+  const hairMat = new THREE.MeshPhysicalMaterial({ map: hs.map, normalMap: hs.normalMap, roughness: 0.42, side: THREE.DoubleSide, sheen: 0.7, sheenRoughness: 0.3, sheenColor: new THREE.Color(o.hairColor).lerp(new THREE.Color('#ffffff'), 0.35) });
 
   // pelvis + legs
   const pelvis = joint(rig, 0, 0.92);
@@ -138,16 +237,17 @@ export function buildAvatar(input) {
   const legs = [];
   for (const s of [-1, 1]) {
     const hip = joint(pelvis, s * 0.088 * B.hip, -0.02);
-    mesh(limbGeo(0.076 * B.limb, 0.3), o.bottom === 'skirt' ? skin : bottom, hip);
+    mesh(taperGeo('thigh', 0.43, 0.086 * B.limb, THIGH), o.bottom === 'skirt' ? skin : bottom, hip);
     if (o.bottom === 'shorts') mesh(cached('shortcuff', () => new THREE.CylinderGeometry(0.078, 0.074, 0.12, 16)), bottom, hip, 0, -0.3).scale.setScalar(B.limb);
     const knee = joint(hip, 0, -0.43);
-    mesh(cached('kneeJ', () => new THREE.SphereGeometry(0.058, 14, 10)), o.bottom === 'jeans' || o.bottom === 'joggers' ? bottom : skin, knee).scale.setScalar(B.limb);
-    mesh(limbGeo(0.052 * B.limb, 0.32), o.bottom === 'jeans' || o.bottom === 'joggers' ? bottom : skin, knee);
+    const legMat = o.bottom === 'jeans' || o.bottom === 'joggers' ? bottom : skin;
+    mesh(cached('kneeJ', () => new THREE.SphereGeometry(0.052, 16, 12)), legMat, knee).scale.setScalar(B.limb);
+    mesh(taperGeo('calf', 0.43, 0.066 * B.limb, CALF), legMat, knee);
     if (o.bottom === 'joggers') mesh(cached('cuff', () => new THREE.TorusGeometry(0.05, 0.016, 8, 16)), bottom, knee, 0, -0.4).rotation.x = Math.PI / 2;
     const ankle = joint(knee, 0, -0.43);
     const tall = o.shoes !== 'sneakers';
-    mesh(cached(`shoe${tall}`, () => { const g = new THREE.BoxGeometry(0.1, tall ? 0.15 : 0.08, 0.25); g.translate(0, tall ? -0.005 : -0.04, 0.045); return g; }), shoe, ankle);
-    mesh(cached('sole', () => { const g = new THREE.BoxGeometry(0.108, 0.028, 0.262); g.translate(0, -0.085, 0.045); return g; }), sole, ankle);
+    mesh(cached(`shoe2${tall}`, () => { const g = new RoundedBoxGeometry(0.1, tall ? 0.15 : 0.085, 0.255, 4, 0.035); g.translate(0, tall ? -0.005 : -0.038, 0.048); return g; }), shoe, ankle);
+    mesh(cached('sole2', () => { const g = new RoundedBoxGeometry(0.108, 0.03, 0.268, 3, 0.012); g.translate(0, -0.085, 0.048); return g; }), sole, ankle);
     legs.push({ hip, knee, ankle });
   }
   if (o.bottom === 'skirt') {
@@ -170,6 +270,13 @@ export function buildAvatar(input) {
     mesh(cached('tee', () => new THREE.BoxGeometry(0.075, 0.34, 0.02)), material('cotton', '#d9d9d9'), spine, 0, 0.32, front - 0.004).rotation.x = 0.06;
     for (const s of [-1, 1]) mesh(cached('lapel', () => new THREE.BoxGeometry(0.05, 0.16, 0.02)), top, spine, s * 0.07, 0.44, front).rotation.z = s * 0.35;
   }
+  const trapMat = o.top === 'tank' ? skin : top;
+  for (const sx of [-1, 1]) { const tr = mesh(cached('trap', () => new THREE.SphereGeometry(0.06, 16, 10)), trapMat, spine, sx * 0.085 * B.shoulder, 0.535, -0.012); tr.scale.set(1.5 * B.shoulder, 0.55, 0.85); tr.rotation.z = sx * -0.35; }
+  if (['tshirt', 'tank', 'hoodie'].includes(o.top)) {
+    const seed = [...JSON.stringify(o)].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const pr = mesh(cached('print', () => new THREE.PlaneGeometry(0.15, 0.15)), printTexture(seed, o.topColor), spine, 0, o.top === 'hoodie' ? 0.39 : 0.36, front + 0.012);
+    pr.rotation.x = -0.08; pr.scale.x = B.chest;
+  }
   if (o.top === 'flannel') for (let i = 0; i < 4; i++) mesh(cached('btn', () => new THREE.SphereGeometry(0.009, 8, 6)), plain('#e8e0d0'), spine, 0, 0.18 + i * 0.09, front + 0.004 + (i > 1 ? 0.008 : 0));
 
   // neck + head
@@ -177,9 +284,20 @@ export function buildAvatar(input) {
   if (o.neck === 'chain') mesh(cached('chain', () => new THREE.TorusGeometry(0.075, 0.008, 8, 32)), plain('#e8c25a', { metalness: 1, roughness: 0.25 }), spine, 0, 0.56, 0.025).rotation.x = Math.PI / 2 - 0.35;
   const neck = joint(spine, 0, 0.64);
   const head = joint(neck, 0, 0.095);
-  const headMat = new THREE.MeshStandardMaterial({ map: faceTexture(o), normalMap: surface('skin', o.skin).normalMap, roughness: 0.6 });
-  mesh(cached('skull', () => new THREE.SphereGeometry(0.115, 40, 28)), headMat, head).scale.set(0.92, 1.1, 1);
-  const nose = mesh(cached('nose', () => new THREE.SphereGeometry(0.016, 12, 10)), skin, head, 0, -0.004, 0.112); nose.scale.set(0.85, 1.5, 1.1); nose.rotation.x = -0.35;
+  const headMat = skinMaterial(faceTexture(o), skinSurf.normalMap, o.skin);
+  mesh(headGeo(), headMat, head).scale.set(0.92, 1.1, 1);
+  // nose: bridge, tip and nostril wings
+  const bridge = mesh(cached('bridge', () => new THREE.CapsuleGeometry(0.008, 0.03, 4, 8)), skin, head, 0, 0.004, 0.108); bridge.rotation.x = -0.3;
+  mesh(cached('nosetip', () => new THREE.SphereGeometry(0.013, 14, 10)), skin, head, 0, -0.016, 0.118).scale.set(1, 0.9, 1);
+  for (const sx of [-1, 1]) mesh(cached('nostril', () => new THREE.SphereGeometry(0.009, 10, 8)), skin, head, sx * 0.012, -0.02, 0.111);
+  // 3D eyeballs set into the painted eye sockets
+  const eyes = [];
+  for (const sx of [-1, 1]) {
+    const az = sx * 0.27, el = 0.1, R = 0.112;
+    const eye = mesh(cached('eyeball', () => new THREE.SphereGeometry(0.0145, 24, 16)), eyeMaterial(o.eyes), head, Math.sin(az) * Math.cos(el) * R * 0.92, Math.sin(el) * R * 1.1, Math.cos(az) * Math.cos(el) * R * 0.96);
+    eye.rotation.set(-el, az, 0); eye.userData.base = { x: -el, y: az };
+    eyes.push(eye);
+  }
   for (const s of [-1, 1]) mesh(cached('ear', () => new THREE.SphereGeometry(0.026, 10, 8)), skin, head, s * 0.103, -0.002, -0.008).scale.set(0.32, 0.85, 0.6);
   buildHair(o, head, hairMat);
   buildHeadwear(o, head);
@@ -190,20 +308,19 @@ export function buildAvatar(input) {
   for (const s of [-1, 1]) {
     const shoulder = joint(spine, s * 0.205 * B.shoulder, 0.49);
     if (o.top !== 'tank') mesh(cached('delt', () => new THREE.SphereGeometry(0.054, 14, 10)), top, shoulder, -s * 0.01, -0.01).scale.setScalar(B.limb);
-    mesh(limbGeo(0.048 * B.limb, 0.2), o.top === 'tank' ? skin : top, shoulder);
+    mesh(taperGeo('upperarm', 0.29, 0.05 * B.limb, UPPER_ARM), o.top === 'tank' ? skin : top, shoulder);
     const elbow = joint(shoulder, 0, -0.29);
-    mesh(cached('elbowJ', () => new THREE.SphereGeometry(0.044, 12, 8)), longSleeve ? top : skin, elbow).scale.setScalar(B.limb);
-    mesh(limbGeo(0.04 * B.limb, 0.18), longSleeve ? top : skin, elbow);
+    mesh(cached('elbowJ', () => new THREE.SphereGeometry(0.04, 14, 10)), longSleeve ? top : skin, elbow).scale.setScalar(B.limb);
+    mesh(taperGeo('forearm', 0.26, 0.045 * B.limb, FOREARM), longSleeve ? top : skin, elbow);
     const wrist = joint(elbow, 0, -0.26);
-    mesh(cached('hand', () => new THREE.SphereGeometry(0.045, 12, 10)), skin, wrist, 0, -0.04).scale.set(0.75, 1.15, 0.5);
-    mesh(cached('thumb', () => new THREE.CapsuleGeometry(0.012, 0.03, 4, 6)), skin, wrist, -s * 0.03, -0.03, 0.02).rotation.z = s * 0.6;
+    mesh(handGeo(s), skin, wrist).rotation.y = s * Math.PI / 2 * 0.85; // palms toward the thighs
     if (o.band === 'both wrists' || (o.band === 'one wrist' && s === 1)) mesh(cached('band', () => new THREE.TorusGeometry(0.043, 0.012, 8, 20)), new THREE.MeshBasicMaterial({ color: o.glowColor }), wrist, 0, 0.02).rotation.x = Math.PI / 2;
     arms.push({ shoulder, elbow, wrist, side: s });
   }
 
   root.traverse(o => { if (o.isMesh) o.castShadow = true; }); // used when the tier has shadows
   root.add(contactShadow());
-  root.userData = { rig, pelvis, spine, neck, head, legs, armL: arms[0], armR: arms[1], emote: null, emoteT: 0, style: Math.floor(Math.random() * 3) };
+  root.userData = { rig, pelvis, spine, neck, head, legs, eyes, armL: arms[0], armR: arms[1], emote: null, emoteT: 0, style: Math.floor(Math.random() * 3), seed: Math.random() * 100 };
   return root;
 }
 
@@ -314,7 +431,7 @@ export function playEmote(avatar, name) {
 
 // ---- Animation ----------------------------------------------------------------
 function pose(u) {
-  u.rig.position.y = 0; u.rig.rotation.set(0, 0, 0);
+  u.rig.position.y = 0; u.rig.rotation.set(0, 0, 0); u.spine.scale.set(1, 1, 1); u.pelvis.position.x = 0;
   u.pelvis.position.y = 0.92; u.pelvis.rotation.set(0, 0, 0);
   u.spine.rotation.set(0, 0, 0); u.neck.rotation.set(0, 0, 0); u.head.rotation.set(0, 0, 0);
   for (const l of u.legs) { l.hip.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); l.ankle.rotation.set(0, 0, 0); }
@@ -334,6 +451,14 @@ export function animateAvatar(avatar, dt, beat, moving, energy = 1) {
   const bob = hit * 0.22 * Math.min(1.3, energy);
   const { armL, armR } = u;
 
+  // life: breathing, small weight shifts, looking around, eye saccades
+  const now = performance.now() / 1000, sd = u.seed || 0;
+  const br = Math.sin(now * 1.7 + sd);
+  u.spine.scale.set(1 + br * 0.008, 1 + br * 0.005, 1 + br * 0.018);
+  if (u.eyes) {
+    if (!u.nextSaccade || now > u.nextSaccade) { u.gaze = [(Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.5]; u.nextSaccade = now + 0.4 + Math.random() * 2; }
+    for (const e of u.eyes) { e.rotation.x = e.userData.base.x + u.gaze[0]; e.rotation.y = e.userData.base.y + u.gaze[1]; }
+  }
   if (moving) {
     const w = (performance.now() / 1000) * 9;
     u.legs[0].hip.rotation.x = Math.sin(w) * 0.55; u.legs[1].hip.rotation.x = -Math.sin(w) * 0.55;
@@ -349,6 +474,9 @@ export function animateAvatar(avatar, dt, beat, moving, energy = 1) {
     u.spine.rotation.x = bob * 0.25;
     u.head.rotation.x = Math.sin(beat * Math.PI * 2) * 0.12 * energy;
     u.pelvis.rotation.y = Math.sin(beat * Math.PI) * 0.12 * energy;
+    u.pelvis.position.x = Math.sin(now * 0.45 + sd) * 0.018;                        // weight shift
+    u.pelvis.rotation.z = Math.sin(now * 0.45 + sd) * 0.025;
+    u.head.rotation.y = Math.sin(now * 0.33 + sd * 3) * 0.28 + Math.sin(now * 1.1 + sd) * 0.05; // look around
     if (energy > 0.85 && u.style === 0) { armSide(armR, 0.2); armR.shoulder.rotation.x = -2.6 - bob * 0.5; armR.elbow.rotation.x = -0.4; }
     else if (energy > 0.85 && u.style === 1) { for (const a of [armL, armR]) { armSide(a, 0.5); a.shoulder.rotation.x = -2.5 + Math.sin(beat * Math.PI) * 0.3 * a.side; a.elbow.rotation.x = -0.3; } }
     else { for (const a of [armL, armR]) { a.shoulder.rotation.x = -0.35 - bob * 0.6; a.elbow.rotation.x = -1.1 - bob * 0.4; } }

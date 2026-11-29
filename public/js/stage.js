@@ -518,7 +518,7 @@ export class Stage {
     const beatIdx = Math.floor(show.beat), bar = Math.floor(show.beat / 4), beatInBar = beatIdx % 4;
     // cues from the LightDirector (fall back to a beat-derived envelope)
     const ph = show.beat % 1;
-    const cues = cuesIn || { kick: Math.pow(1 - ph, 4), snare: beatIdx % 2 ? Math.pow(1 - ph, 4) : 0, hat: Math.pow(1 - ((show.beat * 2) % 1), 6), level: sec.energy, build: sec.riser ? show.progress : 0, drop: false, downbeat: beatInBar === 0 && ph < 0.1, phrase: false };
+    const cues = cuesIn || { kick: Math.pow(1 - ph, 4), snare: beatIdx % 2 ? Math.pow(1 - ph, 4) : 0, hat: Math.pow(1 - ((show.beat * 2) % 1), 6), level: sec.energy, build: sec.riser ? show.progress : 0, drop: false, dropAge: 99, downbeat: beatInBar === 0 && ph < 0.1, phrase: false };
     this.cues = cues;
     const hit = cues.kick;
     const swap = cues.level >= 0.9 && Math.floor(bar / 4) % 2 === 1;
@@ -547,7 +547,6 @@ export class Stage {
     // strobe on snares/claps right after a drop, never faster than ~3 flashes per second (WCAG 2.3.1)
     if (cues.dropAge < 16 && cues.snare > 0.7 && t - (this.lastStrobe || 0) > 0.34 && !REDUCED_MOTION) { this.lastStrobe = t; this.strobe = 1; }
     this.strobe = (this.strobe || 0) * Math.exp(-dt / 0.04);
-    if (cues.drop) for (let k = 0; k < 5; k++) this.launchFirework();
     this.blinderMat.color.setRGB(1, 0.82, 0.55).multiplyScalar(blind * (REDUCED_MOTION ? 0.35 : 1.6)).addScalar(this.strobe * 2);
     this.hemi.intensity = 0.9 + this.strobe * 2.5;
 
@@ -599,8 +598,7 @@ export class Stage {
     // fireworks on drops
     if (beatIdx !== this.lastBeat) {
       this.lastBeat = beatIdx;
-      if ((sec.drop || cues.dropAge < 16) && beatIdx % 2 === 0) { this.launchFirework(); if (cues.dropAge < 1 || show.bar === sec.from) for (let k = 0; k < 4; k++) this.launchFirework(); }
-      if (sec.name === 'Afterglow' && beatIdx % 8 === 0) this.launchFirework();
+      // fireworks now come from ShowFX (timed to downbeats)
     }
     for (const fw of this.fireworks) {
       if (fw.life <= 0) continue;

@@ -218,6 +218,7 @@ export class Stadium {
       const f = this.fans[i];
       const beatHit = Math.pow(1 - ((show.beat + f.phase * 0.15) % 1), 3);
       const jump = sec.energy >= 1 ? beatHit * 0.55 * f.hype : beatHit * 0.12 * f.hype;
+      f.jy = jump; // wristbands follow the jump
       q.setFromAxisAngle(up, f.rot + Math.sin(t * 1.3 + f.phase * 6) * 0.15 * (sec.energy < 0.6 ? 1 : 0.3));
       p.set(f.x, f.y + jump, f.z); s.setScalar(f.scale);
       this.crowd.setMatrixAt(i, m4.compose(p, q, s));

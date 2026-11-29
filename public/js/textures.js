@@ -31,6 +31,17 @@ function valueNoise(size, cells, octaves = 3) {
   return out;
 }
 
+/** Soft fabric creases (mostly vertical, wavy), added to cloth height fields. */
+function folds(size, h, amount) {
+  const n = valueNoise(size, 3, 2);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, u = x / size;
+    const crease = Math.pow(Math.abs(Math.sin((u * 3 + n[i] * 0.9) * Math.PI)), 6);
+    h[i] = h[i] * (1 - amount) + (h[i] * 0.6 + crease * 0.8) * amount;
+  }
+  return h;
+}
+
 /** Build a normal map from a height field (Sobel), tileable. */
 function normalFromHeight(h, size, strength) {
   const c = canvas(size), g = c.getContext('2d'), img = g.createImageData(size, size), d = img.data;
@@ -81,7 +92,8 @@ const KINDS = {
       const st = Math.abs(Math.sin((x / size) * Math.PI * 96 + Math.sin((y / size) * Math.PI * 128) * 0.8));
       h[y * size + x] = 0.55 * st + 0.45 * n[y * size + x];
     }
-    return { map: paintMap(size, h, base, 0.06), h, strength: 0.9, repeat: 6, roughness: 0.92 };
+    folds(size, h, 0.35);
+    return { map: paintMap(size, h, base, 0.06), h, strength: 1.1, repeat: 6, roughness: 0.92 };
   },
   // 3/1 diagonal twill with white weft flecks and fading
   denim(size, base) {
@@ -95,7 +107,8 @@ const KINDS = {
       if (((x + y) % 6) === 0 && rand() < 0.35) return [col[0] * 1.25 + 18, col[1] * 1.25 + 18, col[2] * 1.2 + 18];
       return [col[0] * fade, col[1] * fade, col[2] * fade];
     });
-    return { map, h, strength: 1.2, repeat: 5, roughness: 0.95 };
+    folds(size, h, 0.3);
+    return { map, h, strength: 1.3, repeat: 5, roughness: 0.95 };
   },
   // brushed fleece / hoodie: soft clumps
   fleece(size, base) {
