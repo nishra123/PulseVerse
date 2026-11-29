@@ -5,13 +5,23 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildAvatar, nameTag, animateAvatar, playEmote, randomAvatar, OPTIONS, COLORS } from './avatar.js';
 import { Stage } from './stage.js';
-import { Music, showState, BAR } from './show.js';
+import { Music, makeShow, GENRES } from './show.js';
 
 const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+
+// ---------------------------------------------------------------------------
+// Device profile: touch controls + quality tier
+// ---------------------------------------------------------------------------
+const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches);
+const isMobile = isTouch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+if (isTouch) document.body.classList.add('touch');
+const quality = { ratio: Math.min(devicePixelRatio, isMobile ? 1.25 : 1.75), min: isMobile ? 0.6 : 0.85, bloom: true };
 
 // ---------------------------------------------------------------------------
 // Networking + clock sync
@@ -45,13 +55,13 @@ handlers.pong = m => {
 // Scene
 // ---------------------------------------------------------------------------
 const canvas = $('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
+renderer.setPixelRatio(quality.ratio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 camera.position.set(0, 8, 40);
-const stage = new Stage(scene);
+const stage = new Stage(scene, { npcs: isMobile ? 14 : 36 });
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -61,16 +71,41 @@ composer.addPass(new OutputPass());
 
 function resize() {
   const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(quality.ratio);
+  composer.setPixelRatio(quality.ratio);
   renderer.setSize(w, h, false); composer.setSize(w, h);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (isMobile) bloom.setSize(w / 2, h / 2); // half-res glow on phones
+  camera.aspect = w / h; camera.fov = w < h ? 75 : 62; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 
-const music = new Music(showTime);
+// Adaptive quality: drop resolution, then bloom, if the device can't keep up.
+const perf = { frames: 0, since: performance.now() };
+function adaptQuality(now) {
+  perf.frames++;
+  if (now - perf.since < 2500) return;
+  const fps = (perf.frames * 1000) / (now - perf.since);
+  perf.frames = 0; perf.since = now;
+  if (fps < 40 && quality.ratio > quality.min) { quality.ratio = Math.max(quality.min, quality.ratio - 0.25); resize(); }
+  else if (fps < 28 && quality.bloom) { quality.bloom = false; bloom.enabled = false; }
+}
 
 // ---------------------------------------------------------------------------
-// Lobby: username + avatar customiser with live 3D preview
+// Lobby: username, vibe and avatar customiser with live 3D preview
 // ---------------------------------------------------------------------------
+let genre = GENRES[store.get('pulseverse.genre')] ? store.get('pulseverse.genre') : 'edm';
+let show = makeShow(genre);
+const music = new Music(showTime, genre);
+
+for (const [id, g] of Object.entries(GENRES)) {
+  const b = el('button', { type: 'button' }, el('b', { textContent: g.emoji }), el('span', { textContent: g.label }), el('small', { textContent: `${g.bpm} BPM` }));
+  b.dataset.v = id;
+  b.onclick = () => { genre = id; show = makeShow(id); music.setGenre(id); store.set('pulseverse.genre', id); markVibe(); };
+  $('vibes').append(b);
+}
+const markVibe = () => [...$('vibes').children].forEach(b => b.classList.toggle('on', b.dataset.v === genre));
+markVibe();
+
 let look = store.get('pulseverse.avatar') || randomAvatar();
 const previewCanvas = $('preview');
 const pr = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true });
@@ -86,28 +121,27 @@ function rebuildPreview() {
   previewAvatar = buildAvatar(look);
   ps.add(previewAvatar);
   store.set('pulseverse.avatar', look);
-  document.querySelectorAll('[data-key]').forEach(el => {
-    [...el.children].forEach(b => b.classList.toggle('on', b.dataset.v === look[el.dataset.key]));
+  document.querySelectorAll('.chips[data-key], .swatches[data-key]').forEach(c => {
+    [...c.children].forEach(b => b.classList.toggle('on', b.dataset.v === look[c.dataset.key]));
   });
 }
-document.querySelectorAll('.chips').forEach(el => {
-  for (const v of OPTIONS[el.dataset.key]) {
-    const b = document.createElement('button'); b.textContent = v; b.dataset.v = v;
-    b.onclick = () => { look[el.dataset.key] = v; rebuildPreview(); playEmote(previewAvatar, 'wave'); };
-    el.append(b);
+document.querySelectorAll('.chips').forEach(c => {
+  for (const v of OPTIONS[c.dataset.key]) {
+    const b = el('button', { type: 'button', textContent: v }); b.dataset.v = v;
+    b.onclick = () => { look[c.dataset.key] = v; rebuildPreview(); playEmote(previewAvatar, 'wave'); };
+    c.append(b);
   }
 });
-document.querySelectorAll('.swatches').forEach(el => {
-  for (const v of COLORS[el.dataset.key]) {
-    const b = document.createElement('button'); b.style.background = v; b.dataset.v = v; b.title = v;
-    b.onclick = () => { look[el.dataset.key] = v; rebuildPreview(); };
-    el.append(b);
+document.querySelectorAll('.swatches').forEach(c => {
+  for (const v of COLORS[c.dataset.key]) {
+    const b = el('button', { type: 'button', title: v }); b.style.background = v; b.dataset.v = v;
+    b.onclick = () => { look[c.dataset.key] = v; rebuildPreview(); };
+    c.append(b);
   }
 });
 $('randomize').onclick = () => { look = randomAvatar(); rebuildPreview(); playEmote(previewAvatar, 'spin'); };
 rebuildPreview();
 
-// username availability (debounced)
 const nameInput = $('username'), nameStatus = $('name-status'), joinBtn = $('join');
 nameInput.value = store.get('pulseverse.name') || '';
 let checkTimer, nameOk = false;
@@ -137,46 +171,66 @@ joinBtn.onclick = () => join();
 function join() {
   if (!nameOk) return;
   $('join-error').textContent = '';
-  music.start(); // must happen inside a user gesture for browsers to allow audio
-  send({ t: 'join', name: nameInput.value.trim(), avatar: look });
+  music.unlock(); // inside the tap/click: required by iOS, Android and Safari
+  send({ t: 'join', name: nameInput.value.trim(), avatar: look, genre });
 }
 handlers['join-error'] = m => { $('join-error').textContent = m.reason; checkName(); };
 
 // ---------------------------------------------------------------------------
 // In-show state
 // ---------------------------------------------------------------------------
-let me = null;        // { id, avatar(Object3D), vel, onGround }
+let me = null;
 const others = new Map();
+const blocked = new Set();
 let arenaRadius = 48;
+let myName = '';
 
-function spawnAvatar(p, isMe) {
+function spawnAvatar(p) {
   const obj = buildAvatar(p.avatar);
-  obj.add(nameTag(p.name, isMe ? '#4dffa6' : '#ffffff'));
   obj.position.set(p.x, p.y, p.z);
   obj.rotation.y = p.ry;
+  obj.userData.playerId = p.id;
   scene.add(obj);
   return obj;
 }
+function setTag(entry, isMe) {
+  if (entry.tag) entry.obj.remove(entry.tag);
+  entry.tag = nameTag(entry.name + (entry.social ? ' 🔗' : ''), isMe ? '#4dffa6' : '#ffffff');
+  entry.obj.add(entry.tag);
+}
+
+async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) keepAwake(); });
 
 handlers.welcome = m => {
-  store.set('pulseverse.name', nameInput.value.trim());
+  myName = m.self.name;
+  store.set('pulseverse.name', myName);
   arenaRadius = m.arenaRadius;
-  me = { id: m.id, obj: spawnAvatar(m.self, true), vy: 0, anim: 'idle' };
+  if (m.genre !== genre) { genre = m.genre; show = makeShow(genre); music.setGenre(genre); }
+  music.start();
+  me = { id: m.id, name: myName, social: false, obj: spawnAvatar(m.self), vy: 0 };
+  setTag(me, true);
   for (const p of m.players) addOther(p);
   $('room-id').textContent = m.room;
+  $('vibe-name').textContent = `${GENRES[genre].emoji} ${GENRES[genre].label}`;
   updateCount();
   $('lobby').hidden = true; $('hud').hidden = false;
+  if (document.fullscreenEnabled && isTouch) $('fullscreen').hidden = false;
   pr.dispose();
-  addChat(null, `Welcome, ${m.self.name}! You're on Stage ${m.room}.`, true);
+  keepAwake();
+  addChat(null, `Welcome, ${myName}! You're on ${GENRES[genre].label} Stage ${m.room}.`, true);
   camYaw = Math.atan2(me.obj.position.x, me.obj.position.z + 32);
+  if (savedSocial().on) setSocial(true);
 };
 
 function addOther(p) {
-  const obj = spawnAvatar(p, false);
-  others.set(p.id, { obj, name: p.name, target: new THREE.Vector3(p.x, p.y, p.z), ry: p.ry, anim: p.anim });
+  const entry = { id: p.id, obj: spawnAvatar(p), name: p.name, social: p.social, target: new THREE.Vector3(p.x, p.y, p.z), ry: p.ry, anim: p.anim };
+  setTag(entry, false);
+  others.set(p.id, entry);
 }
 handlers['player-joined'] = m => { addOther(m.player); updateCount(); };
 handlers['player-left'] = m => { const o = others.get(m.id); if (o) scene.remove(o.obj); others.delete(m.id); updateCount(); };
+handlers['player-social'] = m => { const o = others.get(m.id); if (o) { o.social = m.on; setTag(o, false); renderPeople(); } };
 handlers.state = m => {
   for (const [id, x, y, z, ry, anim] of m.s) {
     const o = others.get(id);
@@ -187,15 +241,16 @@ handlers.emote = m => {
   const o = m.id === me?.id ? null : others.get(m.id);
   if (o) { playEmote(o.obj, m.e); popEmoji(o.obj, m.e); }
 };
-handlers.chat = m => addChat(m.name, m.text, m.system);
-const updateCount = () => { $('player-count').textContent = others.size + 1; };
+handlers.chat = m => { if (!blocked.has(m.id)) addChat(m.name, m.text, m.system); };
+const updateCount = () => { $('player-count').textContent = others.size + 1; renderPeople(); };
 
-// chat
+// ---------------------------------------------------------------------------
+// Chat, emotes, buttons
+// ---------------------------------------------------------------------------
 function addChat(name, text, system) {
-  const li = document.createElement('li');
-  if (system) li.className = 'sys';
-  if (name) { const b = document.createElement('b'); b.textContent = name; li.append(b); }
-  li.append(document.createTextNode(text)); // textContent only: no HTML injection
+  const li = el('li', { className: system ? 'sys' : '' });
+  if (name) li.append(el('b', { textContent: name }));
+  li.append(document.createTextNode(text)); // text only: no HTML injection
   const log = $('chat-log');
   log.append(li);
   while (log.children.length > 60) log.firstChild.remove();
@@ -206,17 +261,21 @@ chatInput.addEventListener('keydown', e => {
   e.stopPropagation();
   if (e.key === 'Enter') {
     const text = chatInput.value.trim();
-    if (text) { send({ t: 'chat', text }); addChat(nameInput.value.trim(), text); }
+    if (text) send({ t: 'chat', text }); // server echoes it back (after contact redaction)
     chatInput.value = ''; chatInput.blur();
+    document.body.classList.remove('chat-open');
   }
-  if (e.key === 'Escape') chatInput.blur();
+  if (e.key === 'Escape') { chatInput.blur(); document.body.classList.remove('chat-open'); }
 });
+$('chat-toggle').onclick = () => {
+  const open = document.body.classList.toggle('chat-open');
+  if (open) chatInput.focus(); else chatInput.blur();
+};
 
-// emotes
 const EMOJI = { dance: '💃', wave: '👋', cheer: '🙌', heart: '❤️', spin: '🌀' };
 const floaters = [];
 function popEmoji(obj, e) {
-  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const c = el('canvas', { width: 96, height: 96 });
   const g = c.getContext('2d'); g.font = '72px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(EMOJI[e], 48, 54);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
   s.scale.setScalar(0.8); s.position.set(0, 2.8, 0);
@@ -231,14 +290,241 @@ function emote(e) {
 document.querySelectorAll('[data-emote]').forEach(b => b.onclick = () => emote(b.dataset.emote));
 
 let muted = false;
-$('mute').onclick = () => { muted = !muted; music.setMuted(muted); $('mute').textContent = muted ? '🔇' : '🔊'; };
+$('mute').onclick = () => { muted = !muted; music.unlock(); music.setMuted(muted); $('mute').textContent = muted ? '🔇' : '🔊'; };
+$('fullscreen').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape'); }
+  } catch {}
+};
+
+function toast(text, ms = 3500) {
+  const t = el('div', { className: 'toast', textContent: text });
+  $('toasts').append(t);
+  setTimeout(() => t.remove(), ms);
+}
 
 // ---------------------------------------------------------------------------
-// Input + camera
+// Social: consent-based handle exchange
+// ---------------------------------------------------------------------------
+const HANDLE_RULES = {
+  instagram: { re: /^[A-Za-z0-9._]{1,30}$/, label: 'Instagram', icon: '📸', url: h => `https://www.instagram.com/${encodeURIComponent(h)}/` },
+  snapchat: { re: /^[A-Za-z][A-Za-z0-9._-]{2,14}$/, label: 'Snapchat', icon: '👻', url: h => `https://www.snapchat.com/add/${encodeURIComponent(h)}` },
+  discord: { re: /^[a-z0-9_.]{2,32}$/, label: 'Discord', icon: '🎮', url: null },
+};
+const normHandle = (k, v) => { v = (v || '').trim().replace(/^@/, ''); return k === 'discord' ? v.toLowerCase() : v; };
+function myHandles() {
+  const out = {};
+  for (const k in HANDLE_RULES) { const v = normHandle(k, $('h-' + k).value); if (v && HANDLE_RULES[k].re.test(v)) out[k] = v; }
+  return out;
+}
+const savedSocial = () => store.get('pulseverse.social') || {};
+
+// restore remembered handles (only if the user opted in to remembering)
+(() => {
+  const s = savedSocial();
+  if (s.handles) for (const k in HANDLE_RULES) $('h-' + k).value = s.handles[k] || '';
+  $('remember-handles').checked = !!s.handles;
+  $('age-ok').checked = !!s.age;
+})();
+function persistSocial() {
+  if ($('remember-handles').checked) store.set('pulseverse.social', { handles: myHandles(), age: $('age-ok').checked, on: !!me?.social });
+  else store.del('pulseverse.social');
+}
+function validateHandleInputs() {
+  const bad = [];
+  for (const k in HANDLE_RULES) {
+    const v = normHandle(k, $('h-' + k).value);
+    const ok = !v || HANDLE_RULES[k].re.test(v);
+    $('h-' + k).style.borderColor = ok ? '' : 'var(--bad)';
+    if (!ok) bad.push(HANDLE_RULES[k].label);
+  }
+  $('handle-status').textContent = bad.length ? `That doesn't look like a valid ${bad.join(' / ')} username.` : '';
+  $('handle-status').className = bad.length ? 'error' : '';
+}
+for (const k in HANDLE_RULES) $('h-' + k).addEventListener('input', () => { validateHandleInputs(); persistSocial(); if (me?.social && !Object.keys(myHandles()).length) setSocial(false); });
+$('remember-handles').onchange = persistSocial;
+$('age-ok').onchange = () => { if (!$('age-ok').checked && me?.social) setSocial(false); persistSocial(); };
+$('social-on').onchange = () => setSocial($('social-on').checked);
+
+function setSocial(on) {
+  if (on && !$('age-ok').checked) { toast('Please confirm you are 13 or older first.'); on = false; }
+  if (on && !Object.keys(myHandles()).length) { toast('Add at least one valid username first.'); on = false; }
+  $('social-on').checked = on;
+  if (!me) return;
+  me.social = on;
+  setTag(me, true);
+  $('social-dot').hidden = !on;
+  send({ t: 'social-optin', on });
+  persistSocial();
+  renderPeople();
+}
+
+// panels
+function togglePanel(id) {
+  for (const p of ['people-panel', 'social-panel']) $(p).hidden = p === id ? !$(p).hidden : true;
+  if (id === 'people-panel') renderPeople();
+}
+$('people-btn').onclick = () => togglePanel('people-panel');
+$('social-btn').onclick = () => togglePanel('social-panel');
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { b.closest('.panel').hidden = true; });
+
+function renderPeople() {
+  const list = $('people-list');
+  if ($('people-panel').hidden) return;
+  list.replaceChildren();
+  if (me) list.append(el('li', { className: 'me' }, el('span', { className: 'nm', textContent: `${me.name} (you)${me.social ? ' 🔗' : ''}` })));
+  for (const o of others.values()) {
+    const li = el('li', {}, el('span', { className: 'nm', textContent: o.name + (o.social ? ' 🔗' : '') + (blocked.has(o.id) ? ' · blocked' : '') }));
+    if (o.social && me?.social && !blocked.has(o.id)) li.append(el('button', { className: 'mini go', textContent: 'Connect', onclick: () => requestConnect(o.id) }));
+    li.append(el('button', { className: 'mini', textContent: '⋯', title: 'More', onclick: () => openPlayerCard(o.id) }));
+    list.append(li);
+  }
+}
+
+function requestConnect(id) {
+  if (!me?.social) { toast('Turn on "Open to connect" in 🔗 Connect first.'); togglePanel('social-panel'); return; }
+  send({ t: 'connect-req', to: id });
+}
+
+// modal queue so requests never stack on top of each other
+const modalQueue = [];
+let modalOpen = null;
+function showModal(build, key) {
+  modalQueue.push({ build, key });
+  if (!modalOpen) nextModal();
+}
+function nextModal() {
+  const item = modalQueue.shift();
+  if (!item) { modalOpen = null; $('modal').hidden = true; return; }
+  modalOpen = item;
+  const card = $('modal-card');
+  card.replaceChildren();
+  item.build(card, nextModal);
+  $('modal').hidden = false;
+}
+function dropModals(key) {
+  for (let i = modalQueue.length - 1; i >= 0; i--) if (modalQueue[i].key === key) modalQueue.splice(i, 1);
+  if (modalOpen?.key === key) nextModal();
+}
+
+function openPlayerCard(id) {
+  const o = others.get(id);
+  if (!o) return;
+  showModal((card, close) => {
+    const isBlocked = blocked.has(id);
+    card.append(
+      el('h2', { textContent: o.name }),
+      el('p', { className: 'hint', textContent: o.social ? '🔗 Open to swapping socials' : 'Not sharing socials right now' }),
+    );
+    const row = el('div', { className: 'row' });
+    if (o.social && !isBlocked) row.append(el('button', { className: 'btn go', textContent: 'Request to connect', onclick: () => { close(); requestConnect(id); } }));
+    row.append(el('button', { className: 'btn', textContent: '👋 Wave', onclick: () => { close(); emote('wave'); } }));
+    card.append(row);
+    card.append(el('div', { className: 'row' },
+      el('button', { className: 'btn', textContent: isBlocked ? 'Unblock' : '🚫 Block', onclick: () => {
+        close();
+        if (isBlocked) { blocked.delete(id); send({ t: 'unblock', id }); toast(`${o.name} unblocked`); renderPeople(); }
+        else send({ t: 'block', id });
+      } }),
+      el('button', { className: 'btn', textContent: '⚑ Report', onclick: () => { close(); openReport(id); } }),
+    ));
+    card.append(el('button', { className: 'btn', textContent: 'Close', onclick: close }));
+  }, `card:${id}`);
+}
+
+function openReport(id) {
+  const o = others.get(id);
+  if (!o) return;
+  showModal((card, close) => {
+    card.append(el('h2', { textContent: `Report ${o.name}` }), el('p', { className: 'hint', textContent: 'What happened? Reports are reviewed by moderators.' }));
+    for (const r of ['Harassment or bullying', 'Pressuring me for personal info', 'Inappropriate name or behaviour', 'Spam or scam']) {
+      card.append(el('button', { className: 'btn', textContent: r, onclick: () => { send({ t: 'report', id, reason: r }); close(); } }));
+    }
+    card.append(el('button', { className: 'btn', textContent: 'Cancel', onclick: close }));
+  }, `report:${id}`);
+}
+
+handlers['connect-error'] = m => toast(m.reason);
+handlers['connect-sent'] = m => toast(`Request sent to ${m.name}. They have 45s to respond.`);
+handlers['connect-incoming'] = m => {
+  showModal((card, close) => {
+    card.append(
+      el('h2', { textContent: `🔗 ${m.name} wants to connect` }),
+      el('p', { className: 'hint', textContent: 'If you accept, you each choose which usernames to share. Nothing is revealed unless you both share.' }),
+      el('div', { className: 'row' },
+        el('button', { className: 'btn go', textContent: 'Accept', onclick: () => { send({ t: 'connect-resp', from: m.from, accept: true }); close(); } }),
+        el('button', { className: 'btn', textContent: 'Not now', onclick: () => { send({ t: 'connect-resp', from: m.from, accept: false }); close(); } }),
+      ),
+      el('button', { className: 'btn', textContent: '🚫 Block this person', onclick: () => { send({ t: 'block', id: m.from }); close(); } }),
+    );
+  }, `ex:${m.from}`);
+};
+handlers['connect-open'] = m => {
+  dropModals(`ex:${m.with}`);
+  showModal((card, close) => {
+    const mine = myHandles();
+    card.append(
+      el('h2', { textContent: `Share with ${m.name}` }),
+      el('p', { className: 'hint', textContent: `Pick what ${m.name} can see. They only see it if they also share with you.` }),
+    );
+    const boxes = [];
+    const shareBtn = el('button', { className: 'btn go', textContent: 'Share selected', disabled: true, onclick: () => {
+      const handles = {};
+      boxes.filter(b => b.checked).forEach(b => { handles[b.dataset.k] = mine[b.dataset.k]; });
+      send({ t: 'connect-share', with: m.with, handles });
+      close();
+    } });
+    for (const [k, v] of Object.entries(mine)) {
+      const cb = el('input', { type: 'checkbox' }); cb.dataset.k = k;
+      cb.onchange = () => { shareBtn.disabled = !boxes.some(b => b.checked); };
+      boxes.push(cb);
+      card.append(el('label', { className: 'check' }, cb, `${HANDLE_RULES[k].icon} ${HANDLE_RULES[k].label}: ${k === 'discord' ? '' : '@'}${v}`));
+    }
+    card.append(el('div', { className: 'row' }, shareBtn, el('button', { className: 'btn', textContent: 'Cancel', onclick: () => { send({ t: 'connect-cancel', with: m.with }); close(); } })));
+  }, `ex:${m.with}`);
+};
+handlers['connect-waiting'] = m => toast(`Waiting for ${m.name} to choose what to share…`, 5000);
+handlers['connect-reveal'] = m => {
+  dropModals(`ex:${m.with}`);
+  addConnection(m.name, m.handles);
+  showModal((card, close) => {
+    card.append(el('h2', { textContent: `🎉 You're connected with ${m.name}` }), handleChips(m.handles),
+      el('p', { className: 'hint', textContent: 'Saved under 🔗 Connect → Connections from this show.' }),
+      el('button', { className: 'btn go', textContent: 'Nice!', onclick: close }));
+  }, `ex:${m.with}`);
+};
+handlers['connect-closed'] = m => {
+  dropModals(`ex:${m.with}`);
+  const msg = { declined: `${m.name} isn't available to connect right now.`, expired: `Connect with ${m.name} timed out.`, cancelled: `Connect with ${m.name} was cancelled.`, left: `${m.name} left the show.` }[m.reason];
+  if (msg) toast(msg);
+};
+handlers.blocked = m => { blocked.add(m.id); toast(`${m.name} is blocked. They can't message or request you.`); renderPeople(); };
+handlers.reported = m => toast(`Thanks — your report about ${m.name} was sent.`);
+
+function handleChips(handles) {
+  const box = el('div', { className: 'handles' });
+  for (const [k, v] of Object.entries(handles || {})) {
+    const rule = HANDLE_RULES[k];
+    if (!rule || typeof v !== 'string' || !rule.re.test(v)) continue; // never trust what arrives over the wire
+    if (rule.url) box.append(el('a', { href: rule.url(v), target: '_blank', rel: 'noopener noreferrer', textContent: `${rule.icon} @${v}` }));
+    else box.append(el('span', { textContent: `${rule.icon} ${v}`, title: 'Tap to copy', onclick: () => navigator.clipboard?.writeText(v).then(() => toast('Copied Discord username')) }));
+  }
+  return box;
+}
+function addConnection(name, handles) {
+  const list = $('connections');
+  list.querySelector('.empty')?.remove();
+  list.append(el('li', {}, el('b', { textContent: name }), handleChips(handles)));
+}
+
+// ---------------------------------------------------------------------------
+// Input: keyboard, joystick, touch look/pinch, mouse wheel / trackpad zoom
 // ---------------------------------------------------------------------------
 const keys = new Set();
+const typing = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
 addEventListener('keydown', e => {
-  if (!me || document.activeElement === chatInput) return;
+  if (!me || typing() || !$('modal').hidden) return;
   if (e.key === 'Enter') { chatInput.focus(); e.preventDefault(); return; }
   const n = '12345'.indexOf(e.key);
   if (n >= 0) emote(Object.keys(EMOJI)[n]);
@@ -248,15 +534,72 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
-let camYaw = 0, camPitch = 0.28, dragging = null;
-canvas.addEventListener('pointerdown', e => { dragging = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => {
-  if (!dragging) return;
-  camYaw -= (e.clientX - dragging.x) * 0.005;
-  camPitch = Math.min(1.2, Math.max(0.05, camPitch + (e.clientY - dragging.y) * 0.004));
-  dragging = { x: e.clientX, y: e.clientY };
+// virtual joystick
+const joy = { x: 0, y: 0, id: null };
+const stick = $('joystick'), knob = $('knob');
+stick.addEventListener('pointerdown', e => { joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); moveJoy(e); e.preventDefault(); });
+stick.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveJoy(e); });
+const endJoy = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+stick.addEventListener('pointerup', endJoy); stick.addEventListener('pointercancel', endJoy);
+function moveJoy(e) {
+  const r = stick.getBoundingClientRect(), max = r.width * 0.38;
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const d = Math.hypot(dx, dy);
+  if (d > max) { dx *= max / d; dy *= max / d; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joy.x = dx / max; joy.y = dy / max;
+}
+const jumpBtn = $('jump-btn');
+jumpBtn.addEventListener('pointerdown', e => { keys.add('Space'); e.preventDefault(); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => jumpBtn.addEventListener(ev, () => keys.delete('Space')));
+document.addEventListener('contextmenu', e => { if (isTouch) e.preventDefault(); });
+
+// camera: drag to look, pinch / wheel to zoom, tap a fan to open their card
+let camYaw = 0, camPitch = 0.28, camDist = isMobile ? 10 : 9;
+const pointers = new Map();
+let pinchStart = 0, tap = null;
+canvas.addEventListener('pointerdown', e => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvas.setPointerCapture(e.pointerId);
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchStart = Math.hypot(a.x - b.x, a.y - b.y); tap = null; }
+  else tap = { x: e.clientX, y: e.clientY, t: performance.now() };
 });
-canvas.addEventListener('pointerup', () => { dragging = null; });
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  if (pointers.size === 2) {
+    p.x = e.clientX; p.y = e.clientY;
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (d > 0) camDist = Math.min(18, Math.max(4, camDist * (pinchStart / d)));
+    pinchStart = d;
+    return;
+  }
+  const sens = e.pointerType === 'touch' ? 0.008 : 0.005;
+  camYaw -= (e.clientX - p.x) * sens;
+  camPitch = Math.min(1.2, Math.max(0.05, camPitch + (e.clientY - p.y) * sens * 0.8));
+  p.x = e.clientX; p.y = e.clientY;
+});
+const endPointer = e => {
+  pointers.delete(e.pointerId);
+  if (tap && e.type === 'pointerup' && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8 && performance.now() - tap.t < 350) pickFan(e.clientX, e.clientY);
+  tap = null;
+};
+canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', e => { e.preventDefault(); camDist = Math.min(18, Math.max(4, camDist * Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)))); }, { passive: false });
+canvas.addEventListener('gesturestart', e => e.preventDefault()); // Safari: stop page zoom on trackpad pinch
+
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pickFan(x, y) {
+  if (!me) return;
+  ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects([...others.values()].map(o => o.obj), true);
+  for (const h of hits) {
+    let n = h.object;
+    while (n && n.userData.playerId === undefined) n = n.parent;
+    if (n) return openPlayerCard(n.userData.playerId);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Main loop
@@ -265,56 +608,53 @@ let last = performance.now(), lastSent = 0, lastSentPos = '', lastSection = null
 const tmp = new THREE.Vector3();
 
 function bannerFor(sec) {
-  const el = $('banner');
-  el.textContent = sec.name.toUpperCase();
-  el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2600);
+  const b = $('banner');
+  b.textContent = sec.name.toUpperCase();
+  b.classList.add('show');
+  setTimeout(() => b.classList.remove('show'), 2600);
 }
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const t = showTime();
-  const show = showState(t);
-  const energy = music.energy() || show.section.energy * 0.5;
+  const st = show.state(t);
+  const energy = music.energy() || st.section.energy * 0.5;
 
-  stage.update(dt, show, energy, t);
-  bloom.strength = 0.45 + Math.pow(1 - (show.beat % 1), 2) * 0.35 * show.section.energy;
+  stage.update(dt, st, energy, t);
+  bloom.strength = 0.45 + Math.pow(1 - (st.beat % 1), 2) * 0.35 * st.section.energy;
 
-  if (show.section !== lastSection) {
-    if (me && lastSection) bannerFor(show.section);
-    lastSection = show.section;
-    $('section-name').textContent = show.section.name;
+  if (st.section.name !== lastSection) {
+    if (me && lastSection) bannerFor(st.section);
+    lastSection = st.section.name;
+    $('section-name').textContent = st.section.name;
   }
   const cd = $('countdown');
-  if (show.section.intermission) cd.textContent = `Next show in ${Math.ceil(show.untilNextShow)}s`;
-  else if (show.section.riser) cd.textContent = `Drop in ${Math.ceil((show.section.to * BAR) - show.songT)}s`;
+  if (st.section.intermission) cd.textContent = `Next show in ${Math.ceil(st.untilNextShow)}s`;
+  else if (st.section.riser) cd.textContent = `Drop in ${Math.ceil(st.section.to * show.BAR - st.songT)}s`;
   else cd.textContent = '';
 
   if (me) {
-    updateMe(dt, show);
+    updateMe(dt, st);
     for (const o of others.values()) {
       o.obj.position.lerp(o.target, Math.min(1, dt * 10));
       let d = o.ry - o.obj.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
       o.obj.rotation.y += d * Math.min(1, dt * 10);
-      animateAvatar(o.obj, dt, show.beat, o.anim === 'walk', show.section.energy);
+      animateAvatar(o.obj, dt, st.beat, o.anim === 'walk', st.section.energy);
     }
-    // third-person camera
     const p = me.obj.position;
-    const dist = 9;
-    tmp.set(p.x + Math.sin(camYaw) * Math.cos(camPitch) * dist, p.y + 1.5 + Math.sin(camPitch) * dist, p.z + Math.cos(camYaw) * Math.cos(camPitch) * dist);
+    tmp.set(p.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist, p.y + 1.5 + Math.sin(camPitch) * camDist, p.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
     camera.position.lerp(tmp, Math.min(1, dt * 6));
     camera.lookAt(p.x, p.y + 1.6, p.z);
   } else {
-    // cinematic lobby fly-around
     const a = t * 0.06;
     camera.position.set(Math.sin(a) * 38, 9 + Math.sin(t * 0.2) * 3, 8 + Math.cos(a) * 30);
     camera.lookAt(0, 8, -28);
     if (previewAvatar) {
       previewAvatar.rotation.y += dt * 0.6;
-      animateAvatar(previewAvatar, dt, show.beat, false, 0.8);
+      animateAvatar(previewAvatar, dt, st.beat, false, 0.8);
       const w = previewCanvas.clientWidth, h = previewCanvas.clientHeight;
-      if (previewCanvas.width !== Math.floor(w * pr.getPixelRatio())) { pr.setSize(w, h, false); pcam.aspect = w / h; pcam.updateProjectionMatrix(); }
+      if (w && previewCanvas.width !== Math.floor(w * pr.getPixelRatio())) { pr.setSize(w, h, false); pcam.aspect = w / h; pcam.updateProjectionMatrix(); }
       pr.render(ps, pcam);
     }
   }
@@ -325,40 +665,41 @@ function frame(now) {
     if (f.life <= 0) { f.obj.remove(f.s); floaters.splice(i, 1); }
   }
 
-  composer.render();
+  if (quality.bloom) composer.render(); else renderer.render(scene, camera);
+  adaptQuality(now);
   requestAnimationFrame(frame);
 }
 
-function updateMe(dt, show) {
+function updateMe(dt, st) {
   const o = me.obj;
-  const fwd = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown'));
-  const side = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
-  const moving = fwd || side;
+  let fwd = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown'));
+  let side = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
+  let mag = fwd || side ? 1 : 0;
+  if (joy.id !== null && Math.hypot(joy.x, joy.y) > 0.15) { fwd = -joy.y; side = joy.x; mag = Math.min(1, Math.hypot(joy.x, joy.y)); }
+  const moving = mag > 0;
   if (moving) {
     const ang = Math.atan2(side, -fwd) + camYaw; // relative to camera
-    const speed = 7;
+    const speed = 7 * mag;
     o.position.x += Math.sin(ang) * speed * dt;
     o.position.z += Math.cos(ang) * speed * dt;
     let d = ang - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     o.rotation.y += d * Math.min(1, dt * 12);
   }
-  // keep inside the arena and off the stage
   const r = Math.hypot(o.position.x, o.position.z);
-  if (r > arenaRadius) o.position.multiplyScalar(arenaRadius / r).setY(o.position.y);
+  if (r > arenaRadius) { o.position.x *= arenaRadius / r; o.position.z *= arenaRadius / r; }
   const sd = Math.hypot(o.position.x, o.position.z + 32);
   if (sd < 24 && o.position.z > -32) { const k = 24 / sd; o.position.x *= k; o.position.z = (o.position.z + 32) * k - 32; }
 
-  // jump / zero gravity
-  const floating = show.section.float;
+  const floating = st.section.float;
   const ground = floating ? 2.5 + Math.sin(performance.now() / 900) * 1 : 0;
   const gravity = floating ? 4 : 22;
   if (keys.has('Space') && o.position.y <= ground + 0.05) me.vy = floating ? 5 : 8;
   me.vy -= gravity * dt;
   o.position.y += me.vy * dt;
-  if (o.position.y < ground) { o.position.y = floating ? o.position.y + (ground - o.position.y) * dt * 3 : ground; if (!floating) me.vy = 0; else me.vy = Math.max(me.vy, 0); }
+  if (o.position.y < ground) { o.position.y = floating ? o.position.y + (ground - o.position.y) * dt * 3 : ground; me.vy = floating ? Math.max(me.vy, 0) : 0; }
 
   const anim = floating ? 'float' : o.position.y > 0.05 ? 'jump' : moving ? 'walk' : 'idle';
-  animateAvatar(o, dt, show.beat, moving, show.section.energy);
+  animateAvatar(o, dt, st.beat, moving, st.section.energy);
 
   const now = performance.now();
   const pos = `${o.position.x.toFixed(2)},${o.position.y.toFixed(2)},${o.position.z.toFixed(2)},${o.rotation.y.toFixed(2)},${anim}`;
@@ -370,4 +711,4 @@ function updateMe(dt, show) {
 
 connect();
 requestAnimationFrame(frame);
-window.__pulse = { showTime, showState, clock };
+window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social }; }, quality };

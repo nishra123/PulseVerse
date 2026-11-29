@@ -15,7 +15,7 @@ const PALETTES = {
 };
 
 export class Stage {
-  constructor(scene) {
+  constructor(scene, opts = {}) {
     this.scene = scene;
     this.colA = new THREE.Color('#4b2bff');
     this.colB = new THREE.Color('#00e5ff');
@@ -24,7 +24,7 @@ export class Stage {
     this.buildDJ();
     this.buildLasers();
     this.buildFireworks();
-    this.buildCrowd();
+    this.buildCrowd(opts.npcs ?? 36);
     this.lastBeat = -1;
   }
 
@@ -206,10 +206,10 @@ export class Stage {
     fw.life = 1.8;
   }
 
-  buildCrowd() {
+  buildCrowd(count) {
     // Ambient NPC fans so the arena never feels empty (purely local).
     this.npcs = [];
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < count; i++) {
       const a = buildAvatar(randomAvatar());
       const ang = Math.random() * Math.PI - Math.PI, r = 14 + Math.random() * 24;
       a.position.set(Math.cos(ang) * r * 1.3, 0, -8 + Math.random() * 34);

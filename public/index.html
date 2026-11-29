@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#07040f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>PulseVerse</title>
   <link rel="stylesheet" href="/style.css" />
   <script type="importmap">
@@ -29,10 +33,11 @@
         <div class="controls">
           <label class="field">
             <span>Username</span>
-            <input id="username" maxlength="16" placeholder="pick_a_name" autocomplete="off" spellcheck="false" />
+            <input id="username" maxlength="16" placeholder="pick_a_name" autocomplete="off" autocapitalize="off" spellcheck="false" />
             <small id="name-status">3–16 letters, numbers or _</small>
           </label>
 
+          <div class="group"><span>Pick your vibe</span><div class="vibes" id="vibes"></div></div>
           <div class="group"><span>Head</span><div class="chips" data-key="head"></div></div>
           <div class="group"><span>Eyes</span><div class="chips" data-key="eyes"></div></div>
           <div class="group"><span>Headwear</span><div class="chips" data-key="hat"></div></div>
@@ -53,17 +58,22 @@
     <div class="top-bar">
       <div class="now-playing">
         <div class="eq"><i></i><i></i><i></i><i></i></div>
-        <div><strong>NOVA</strong> · <span id="section-name">Intro</span></div>
+        <div><strong id="vibe-name">EDM</strong> · <span id="section-name">Intro</span></div>
       </div>
       <div class="pill" id="countdown"></div>
-      <div class="pill"><span id="player-count">1</span> fans · Stage <span id="room-id">1</span></div>
-      <button class="pill" id="mute">🔊</button>
+      <button class="pill" id="people-btn" title="Fans here">👥 <span id="player-count">1</span><span class="wide-only">&nbsp;fans · Stage <span id="room-id">1</span></span></button>
+      <button class="pill" id="social-btn" title="My socials">🔗<span class="wide-only">&nbsp;Connect</span><i class="dot" id="social-dot" hidden></i></button>
+      <button class="pill" id="mute" title="Mute">🔊</button>
+      <button class="pill" id="fullscreen" title="Fullscreen" hidden>⛶</button>
     </div>
+
+    <div id="toasts"></div>
 
     <div id="chat">
       <ul id="chat-log"></ul>
-      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat" autocomplete="off" />
+      <input id="chat-input" maxlength="140" placeholder="Press Enter to chat" autocomplete="off" enterkeyhint="send" />
     </div>
+    <button id="chat-toggle" class="round-btn touch-only" title="Chat">💬</button>
 
     <div class="emote-bar">
       <button data-emote="dance">💃<kbd>1</kbd></button>
@@ -73,8 +83,49 @@
       <button data-emote="spin">🌀<kbd>5</kbd></button>
     </div>
 
-    <div class="help">WASD / arrows move · Space jump · drag to look · 1–5 emotes</div>
+    <!-- touch controls -->
+    <div id="joystick" class="touch-only"><div id="knob"></div></div>
+    <button id="jump-btn" class="round-btn touch-only">⤒</button>
+
+    <div class="help">WASD move · Space jump · drag to look · scroll to zoom · 1–5 emotes · click a fan to connect</div>
     <div id="banner"></div>
+
+    <!-- People panel -->
+    <aside class="panel" id="people-panel" hidden>
+      <header><h2>Fans at this stage</h2><button class="x" data-close>✕</button></header>
+      <p class="hint">🔗 = open to swapping socials. Requests need both of you to agree.</p>
+      <ul id="people-list"></ul>
+    </aside>
+
+    <!-- Social settings panel -->
+    <aside class="panel" id="social-panel" hidden>
+      <header><h2>Connect safely</h2><button class="x" data-close>✕</button></header>
+      <label class="switch">
+        <input type="checkbox" id="social-on" />
+        <span>Open to connect</span>
+      </label>
+      <label class="check"><input type="checkbox" id="age-ok" /> I'm 13 or older (the minimum age for Instagram, Snapchat and Discord)</label>
+      <p class="hint">Only your <b>public usernames</b> go here — PulseVerse never asks for passwords or logins. They stay on this device and are only sent when <b>you</b> accept and pick them for a specific person.</p>
+      <label class="field"><span>Instagram</span><input id="h-instagram" maxlength="31" placeholder="@username" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <label class="field"><span>Snapchat</span><input id="h-snapchat" maxlength="16" placeholder="@username" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <label class="field"><span>Discord</span><input id="h-discord" maxlength="33" placeholder="username" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <small id="handle-status"></small>
+      <label class="check"><input type="checkbox" id="remember-handles" /> Remember on this device</label>
+      <h3>Connections from this show</h3>
+      <ul id="connections"><li class="empty">No connections yet.</li></ul>
+      <details class="safety">
+        <summary>Safety tips</summary>
+        <ul>
+          <li>Never share passwords, login codes or verification codes. PulseVerse will never ask for them.</li>
+          <li>Only share with people you trust. You can block anyone at any time.</li>
+          <li>Set your Instagram and Snapchat to private if you only want people you approve.</li>
+          <li>Report anyone who pressures you to share.</li>
+        </ul>
+      </details>
+    </aside>
+
+    <!-- Generic modal (requests / share picker / player card) -->
+    <div id="modal" hidden><div class="modal-card" id="modal-card"></div></div>
   </section>
 
   <script type="module" src="/js/main.js"></script>

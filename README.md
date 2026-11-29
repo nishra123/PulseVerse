@@ -6,11 +6,47 @@
 |---|---|
 | ![Lobby](docs/lobby.png) | ![Drop](docs/the-drop.png) |
 
+| Phone controls | Consent-based connect |
+|---|---|
+| <img src="docs/mobile.png" width="280"> | <img src="docs/connect-request.png" width="280"> |
+
 ## Play online
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nishra123/PulseVerse)
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
+
+## What's new in v0.2
+
+### 🎧 Vibe lobbies
+Pick **EDM ⚡ (128 BPM)**, **Synthwave 🌆 (108)**, **Lo-fi 🌙 (82, swung, vinyl crackle)** or **Hip-hop 🎤 (90, 808 glide)** in the lobby. Each vibe has its own generated track and its own rooms, so you meet people who like the same music.
+
+### 📱 Phones (Android / iPhone) and Mac
+- Virtual joystick (analog speed), jump button, swipe to look, pinch to zoom, tap a fan to open their card
+- Landscape and portrait layouts, notch/safe-area aware, no accidental page zoom or pull-to-refresh
+- Adaptive quality: lower resolution, half-res glow and a smaller NPC crowd on phones; it automatically drops resolution and then glow if FPS falls
+- Screen stays awake during the show (Wake Lock), audio resumes after switching apps, fullscreen + landscape lock on Android
+- Mac: trackpad pinch / scroll-wheel zoom, Safari audio unlock, `roundRect` fallback for older Safari
+
+### 🔗 Connect safely (Instagram / Snapchat / Discord)
+1. Turn on **Open to connect** (requires confirming 13+ and at least one valid username). A 🔗 appears on your name tag.
+2. Tap a fan (or 👥 → Connect). They get **Accept / Not now / Block**.
+3. If accepted, **each person picks which handles to share**.
+4. Handles are revealed **only if both people share**, and only to each other.
+
+**Security design**
+| Risk | Protection |
+|---|---|
+| Account takeover | PulseVerse never asks for passwords, logins or OAuth tokens: only public usernames |
+| Handles exposed in the lobby | Never broadcast, never sent at join, never stored on the server; held in memory only during the exchange, then discarded, and never logged |
+| One-sided sharing | Reveal happens only after **both** sides commit; sharing nothing cancels for both |
+| Spam requests | 8 s between requests, max 3 pending per person, 45 s expiry, 5 min cooldown after "Not now" (and the requester only sees a neutral "not available") |
+| Harassment | Block (stops chat and requests both ways), Report with reasons (logged for moderation) |
+| Sneaking contacts into chat | Server redacts links, @handles, emails, phone numbers and "ig: name" patterns |
+| Malicious input | Handles validated against each platform's username format on both client and server, links built with `encodeURIComponent` and opened with `noopener noreferrer`, no HTML rendering of user text |
+| Storage on the device | Handles saved in the browser only if you tick "Remember on this device" |
+
+**Next steps for production:** verified accounts via Discord OAuth / Snapchat Login Kit (proves you own the handle; Instagram has no public login API for this), a stronger age check, moderation dashboard for reports, and per-IP connection limits.
 
 ## Run it
 

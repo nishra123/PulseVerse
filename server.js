@@ -1,6 +1,7 @@
 // PulseVerse — real-time virtual concert server
 // Serves the static client and runs a WebSocket hub that keeps every player
-// in a room in sync: positions, avatars, emotes, chat and the shared show clock.
+// in a room in sync: positions, avatars, emotes, chat, the shared show clock,
+// and consent-based social exchange.
 
 const http = require('http');
 const fs = require('fs');
@@ -11,42 +12,46 @@ const PORT = process.env.PORT || 3000;
 const ROOM_CAPACITY = Number(process.env.ROOM_CAPACITY || 60);
 const TICK_HZ = 15;
 const ARENA_RADIUS = 48;
+const GENRES = ['edm', 'synthwave', 'lofi', 'hiphop'];
 
-// ---- Show clock -------------------------------------------------------------
-// Every room shares one show timeline. Clients turn (serverNow - SHOW_EPOCH)
-// into a song position, so everyone hears the same beat at the same moment.
-const BPM = 128;
-const BARS_PER_LOOP = 96;
-const LOOP_MS = (BARS_PER_LOOP * 4 * 60000) / BPM; // 180 s
+// Every room shares one epoch. Clients turn (serverNow - SHOW_EPOCH) into a
+// song position for their vibe, so everyone hears the same beat together.
 const SHOW_EPOCH = Date.now();
 
 // ---- Static files -----------------------------------------------------------
 const PUBLIC = path.join(__dirname, 'public');
 const VENDOR = path.join(__dirname, 'node_modules', 'three');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
 
 function serveFile(res, root, rel) {
   const file = path.normalize(path.join(root, rel));
   if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...SECURITY_HEADERS });
     res.end(data);
   });
 }
+
+const json = (res, obj) => { res.writeHead(200, { 'Content-Type': 'application/json', ...SECURITY_HEADERS }); res.end(JSON.stringify(obj)); };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url.pathname === '/api/check-name') {
-    const name = url.searchParams.get('name') || '';
-    const problem = validateName(name);
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: !problem, reason: problem }));
+    const problem = validateName(url.searchParams.get('name') || '');
+    return json(res, { ok: !problem, reason: problem });
   }
   if (url.pathname === '/api/stats') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ showEpoch: SHOW_EPOCH, players: takenNames.size, rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.players.size })) }));
+    const byGenre = Object.fromEntries(GENRES.map(g => [g, 0]));
+    for (const r of rooms.values()) byGenre[r.genre] += r.players.size;
+    return json(res, { showEpoch: SHOW_EPOCH, players: takenNames.size, byGenre, rooms: [...rooms.values()].map(r => ({ id: r.id, genre: r.genre, players: r.players.size })) });
   }
   if (url.pathname.startsWith('/vendor/three/')) return serveFile(res, VENDOR, url.pathname.slice('/vendor/three/'.length));
   serveFile(res, PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname);
@@ -54,12 +59,12 @@ const server = http.createServer((req, res) => {
 
 // ---- Usernames --------------------------------------------------------------
 const takenNames = new Set(); // lower-cased, global across rooms
-const BLOCKED = ['admin', 'moderator', 'host', 'system'];
+const BLOCKED_NAMES = ['admin', 'moderator', 'host', 'system', 'pulseverse', 'support'];
 
 function validateName(name) {
   if (typeof name !== 'string') return 'Invalid name';
   if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return '3–16 letters, numbers or _';
-  if (BLOCKED.includes(name.toLowerCase())) return 'That name is reserved';
+  if (BLOCKED_NAMES.includes(name.toLowerCase())) return 'That name is reserved';
   if (takenNames.has(name.toLowerCase())) return 'Name already taken';
   return null;
 }
@@ -82,16 +87,49 @@ function cleanAvatar(a = {}) {
   return out;
 }
 
-// ---- Rooms (horizontal sharding) -------------------------------------------
-// One room = one crowd instance. When a room fills up a new one opens, the
-// same trick big games use to put millions of fans "at the same show".
+// ---- Social handles ---------------------------------------------------------
+// Only public usernames, never passwords or login tokens. Handles live in
+// memory only for the seconds an exchange is in flight and are never logged.
+const HANDLE_RULES = {
+  instagram: /^[A-Za-z0-9._]{1,30}$/,
+  snapchat: /^[A-Za-z][A-Za-z0-9._-]{2,14}$/,
+  discord: /^[a-z0-9_.]{2,32}$/,
+};
+function cleanHandles(h) {
+  const out = {};
+  if (!h || typeof h !== 'object') return out;
+  for (const [k, re] of Object.entries(HANDLE_RULES)) {
+    if (typeof h[k] !== 'string') continue;
+    let v = h[k].trim().replace(/^@/, '');
+    if (k === 'discord') v = v.toLowerCase();
+    if (re.test(v)) out[k] = v;
+  }
+  return out;
+}
+
+// Chat may not carry contact details: that is what the consent flow is for.
+const CONTACT_PATTERNS = [
+  /\b(?:https?:\/\/|www\.)\S+/gi,                                     // links
+  /\b[\w.+-]+@[\w-]+\.[\w.]+\b/g,                                      // emails
+  /(^|\s)@[\w.]{2,}/g,                                                 // @handles
+  /\+?\d[\d\s().-]{7,}\d/g,                                            // phone numbers
+  /\b(?:insta(?:gram)?|snap(?:chat)?|discord|ig|sc)\s*[:=-]\s*\S+/gi,  // "ig: name"
+];
+function redactContacts(text) {
+  let out = text;
+  for (const re of CONTACT_PATTERNS) out = out.replace(re, m => (m.match(/^\s/) ? ' ' : '') + '[🔒 use Connect]');
+  return out;
+}
+
+// ---- Rooms (horizontal sharding per vibe) -----------------------------------
 const rooms = new Map();
 let nextRoomId = 1;
 let nextPlayerId = 1;
 
-function findRoom() {
-  for (const room of rooms.values()) if (room.players.size < ROOM_CAPACITY) return room;
-  const room = { id: nextRoomId++, players: new Map(), dirty: new Set() };
+function findRoom(genre) {
+  for (const room of rooms.values()) if (room.genre === genre && room.players.size < ROOM_CAPACITY) return room;
+  const sameGenre = [...rooms.values()].filter(r => r.genre === genre).length;
+  const room = { id: nextRoomId++, genre, number: sameGenre + 1, players: new Map(), dirty: new Set() };
   rooms.set(room.id, room);
   return room;
 }
@@ -100,19 +138,123 @@ function broadcast(room, msg, except) {
   const data = JSON.stringify(msg);
   for (const p of room.players.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(data);
 }
+const sendTo = (p, msg) => p && p.ws.readyState === 1 && p.ws.send(JSON.stringify(msg));
+const publicPlayer = p => ({ id: p.id, name: p.name, avatar: p.avatar, x: p.x, y: p.y, z: p.z, ry: p.ry, anim: p.anim, social: p.social });
 
-const publicPlayer = p => ({ id: p.id, name: p.name, avatar: p.avatar, x: p.x, y: p.y, z: p.z, ry: p.ry, anim: p.anim });
+// ---- Consent-based social exchange -----------------------------------------
+// request -> accept -> both pick what to share -> revealed only if BOTH shared.
+const exchanges = new Map();     // pairKey -> { from, to, stage, shares, timer }
+const pairCooldown = new Map();  // pairKey -> timestamp until which re-requests are refused
+const REQUEST_TTL = 45_000, SHARE_TTL = 120_000, DECLINE_COOLDOWN = 5 * 60_000, REQUEST_GAP = 8_000;
+const pairKey = (a, b) => (a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`);
+
+function closeExchange(key, reason) {
+  const ex = exchanges.get(key);
+  if (!ex) return;
+  clearTimeout(ex.timer);
+  exchanges.delete(key); // handles are dropped from memory here
+  sendTo(ex.from, { t: 'connect-closed', with: ex.to.id, name: ex.to.name, reason });
+  sendTo(ex.to, { t: 'connect-closed', with: ex.from.id, name: ex.from.name, reason });
+}
+
+function handleSocial(player, room, msg) {
+  const other = room.players.get(msg.to ?? msg.with ?? msg.from ?? msg.id);
+  switch (msg.t) {
+    case 'social-optin':
+      player.social = !!msg.on;
+      if (!player.social) for (const [k, ex] of exchanges) if (ex.from === player || ex.to === player) closeExchange(k, 'cancelled');
+      broadcast(room, { t: 'player-social', id: player.id, on: player.social });
+      return;
+
+    case 'connect-req': {
+      const fail = reason => sendTo(player, { t: 'connect-error', reason });
+      if (!player.social) return fail('Turn on "Open to connect" first.');
+      if (!other || other === player) return fail('That fan is no longer here.');
+      if (!other.social) return fail(`${other.name} isn't open to connecting right now.`);
+      if (player.blocked.has(other.id) || other.blocked.has(player.id)) return fail(`${other.name} isn't open to connecting right now.`);
+      const key = pairKey(player, other);
+      if (exchanges.has(key)) return fail('You already have a request open with them.');
+      if ((pairCooldown.get(key) || 0) > Date.now()) return fail(`${other.name} isn't open to connecting right now.`);
+      if (Date.now() - player.lastReq < REQUEST_GAP) return fail('Slow down a little — try again in a few seconds.');
+      const incoming = [...exchanges.values()].filter(e => e.to === other && e.stage === 'requested').length;
+      if (incoming >= 3) return fail(`${other.name} has too many requests — try later.`);
+      player.lastReq = Date.now();
+      const ex = { from: player, to: other, stage: 'requested', shares: new Map() };
+      ex.timer = setTimeout(() => closeExchange(key, 'expired'), REQUEST_TTL);
+      exchanges.set(key, ex);
+      sendTo(other, { t: 'connect-incoming', from: player.id, name: player.name });
+      sendTo(player, { t: 'connect-sent', to: other.id, name: other.name });
+      return;
+    }
+
+    case 'connect-resp': {
+      if (!other) return;
+      const key = pairKey(player, other), ex = exchanges.get(key);
+      if (!ex || ex.stage !== 'requested' || ex.to !== player) return;
+      if (!msg.accept) {
+        pairCooldown.set(key, Date.now() + DECLINE_COOLDOWN);
+        return closeExchange(key, 'declined');
+      }
+      ex.stage = 'open';
+      clearTimeout(ex.timer);
+      ex.timer = setTimeout(() => closeExchange(key, 'expired'), SHARE_TTL);
+      sendTo(ex.from, { t: 'connect-open', with: player.id, name: player.name });
+      sendTo(player, { t: 'connect-open', with: ex.from.id, name: ex.from.name });
+      return;
+    }
+
+    case 'connect-share': {
+      if (!other) return;
+      const key = pairKey(player, other), ex = exchanges.get(key);
+      if (!ex || ex.stage !== 'open' || ex.shares.has(player.id)) return;
+      const handles = cleanHandles(msg.handles);
+      if (!Object.keys(handles).length) return closeExchange(key, 'cancelled');
+      ex.shares.set(player.id, handles);
+      if (ex.shares.size < 2) return sendTo(player, { t: 'connect-waiting', with: other.id, name: other.name });
+      // both sides committed: reveal each to the other only, then forget
+      sendTo(player, { t: 'connect-reveal', with: other.id, name: other.name, handles: ex.shares.get(other.id) });
+      sendTo(other, { t: 'connect-reveal', with: player.id, name: player.name, handles });
+      clearTimeout(ex.timer);
+      exchanges.delete(key);
+      return;
+    }
+
+    case 'connect-cancel':
+      if (other) closeExchange(pairKey(player, other), 'cancelled');
+      return;
+
+    case 'block':
+      if (!other || other === player) return;
+      player.blocked.add(other.id);
+      closeExchange(pairKey(player, other), 'cancelled');
+      sendTo(player, { t: 'blocked', id: other.id, name: other.name });
+      return;
+
+    case 'unblock':
+      player.blocked.delete(msg.id);
+      return;
+
+    case 'report': {
+      if (!other || other === player) return;
+      const reason = String(msg.reason || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 200);
+      // Production: push to a moderation queue (with chat context) instead of the log.
+      console.log(`[REPORT] room=${room.id} reporter=${player.name} target=${other.name} reason=${JSON.stringify(reason)}`);
+      sendTo(player, { t: 'reported', name: other.name });
+      return;
+    }
+  }
+}
 
 // ---- WebSocket protocol -----------------------------------------------------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+const SOCIAL_TYPES = new Set(['social-optin', 'connect-req', 'connect-resp', 'connect-share', 'connect-cancel', 'block', 'unblock', 'report']);
 
 wss.on('connection', ws => {
   let player = null;
   let room = null;
   let lastChat = 0;
-  let msgBudget = 40; // simple flood guard, refilled every second
+  let msgBudget = 40; // flood guard, refilled every second
   const refill = setInterval(() => { msgBudget = 40; }, 1000);
-
   const send = msg => ws.readyState === 1 && ws.send(JSON.stringify(msg));
 
   ws.on('message', raw => {
@@ -126,17 +268,17 @@ wss.on('connection', ws => {
     if (msg.t === 'join' && !player) {
       const problem = validateName(msg.name);
       if (problem) return send({ t: 'join-error', reason: problem });
-      room = findRoom();
+      const genre = GENRES.includes(msg.genre) ? msg.genre : 'edm';
+      room = findRoom(genre);
       const angle = Math.random() * Math.PI * 2;
       player = {
-        id: nextPlayerId++, ws, name: msg.name, avatar: cleanAvatar(msg.avatar),
+        id: nextPlayerId++, ws, name: msg.name, avatar: cleanAvatar(msg.avatar), social: false, blocked: new Set(), lastReq: 0,
         x: Math.cos(angle) * 20, y: 0, z: 10 + Math.sin(angle) * 12, ry: Math.PI, anim: 'idle',
       };
       takenNames.add(player.name.toLowerCase());
       room.players.set(player.id, player);
       send({
-        t: 'welcome', id: player.id, room: room.id, serverNow: Date.now(), showEpoch: SHOW_EPOCH,
-        bpm: BPM, barsPerLoop: BARS_PER_LOOP, arenaRadius: ARENA_RADIUS,
+        t: 'welcome', id: player.id, room: room.number, genre, serverNow: Date.now(), showEpoch: SHOW_EPOCH, arenaRadius: ARENA_RADIUS,
         self: publicPlayer(player), players: [...room.players.values()].filter(p => p !== player).map(publicPlayer),
       });
       broadcast(room, { t: 'player-joined', player: publicPlayer(player) }, player);
@@ -145,6 +287,7 @@ wss.on('connection', ws => {
     }
 
     if (!player) return;
+    if (SOCIAL_TYPES.has(msg.t)) return handleSocial(player, room, msg);
 
     switch (msg.t) {
       case 'move': {
@@ -160,17 +303,21 @@ wss.on('connection', ws => {
         break;
       }
       case 'emote': {
-        const emotes = ['dance', 'wave', 'cheer', 'heart', 'spin'];
-        if (emotes.includes(msg.e)) broadcast(room, { t: 'emote', id: player.id, e: msg.e });
+        if (['dance', 'wave', 'cheer', 'heart', 'spin'].includes(msg.e)) broadcast(room, { t: 'emote', id: player.id, e: msg.e });
         break;
       }
       case 'chat': {
         const now = Date.now();
         if (now - lastChat < 800) return;
-        const text = String(msg.text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 140);
-        if (!text) return;
+        const raw = String(msg.text || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 140);
+        if (!raw) return;
         lastChat = now;
-        broadcast(room, { t: 'chat', id: player.id, name: player.name, text });
+        const text = redactContacts(raw);
+        const data = JSON.stringify({ t: 'chat', id: player.id, name: player.name, text });
+        for (const p of room.players.values()) {
+          if (p.blocked.has(player.id) || p.ws.readyState !== 1) continue; // blocked users never see your messages
+          p.ws.send(data);
+        }
         break;
       }
     }
@@ -179,12 +326,13 @@ wss.on('connection', ws => {
   ws.on('close', () => {
     clearInterval(refill);
     if (!player) return;
+    for (const [k, ex] of exchanges) if (ex.from === player || ex.to === player) closeExchange(k, 'left');
     takenNames.delete(player.name.toLowerCase());
     room.players.delete(player.id);
     room.dirty.delete(player.id);
     broadcast(room, { t: 'player-left', id: player.id });
     broadcast(room, { t: 'chat', system: true, text: `${player.name} left` });
-    if (room.players.size === 0 && rooms.size > 1) rooms.delete(room.id);
+    if (room.players.size === 0) rooms.delete(room.id);
   });
 });
 
@@ -200,6 +348,8 @@ setInterval(() => {
     room.dirty.clear();
     broadcast(room, { t: 'state', s: states });
   }
+  const now = Date.now();
+  for (const [k, until] of pairCooldown) if (until < now) pairCooldown.delete(k);
 }, 1000 / TICK_HZ);
 
 server.listen(PORT, () => console.log(`PulseVerse running at http://localhost:${PORT}`));

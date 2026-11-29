@@ -159,7 +159,9 @@ export function nameTag(text, color = '#ffffff') {
   c.width = w; c.height = 64;
   g.font = 'bold 44px system-ui, sans-serif';
   g.fillStyle = 'rgba(10,6,24,0.7)';
-  g.beginPath(); g.roundRect(0, 0, w, 64, 32); g.fill();
+  g.beginPath();
+  if (g.roundRect) g.roundRect(0, 0, w, 64, 32); else g.rect(0, 0, w, 64); // older Safari
+  g.fill();
   g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, w / 2, 34);
   const tex = new THREE.CanvasTexture(c);

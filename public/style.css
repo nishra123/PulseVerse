@@ -75,3 +75,81 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #banner { position: absolute; top: 22%; left: 0; right: 0; text-align: center; font-size: clamp(28px, 7vw, 72px); font-weight: 900; letter-spacing: 0.12em;
   text-shadow: 0 0 30px var(--hot), 0 0 60px var(--accent); opacity: 0; transition: opacity 0.4s, transform 0.4s; transform: scale(0.9); pointer-events: none; }
 #banner.show { opacity: 1; transform: scale(1); }
+
+/* ---------- Mobile / touch ---------- */
+html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+input { -webkit-user-select: text; user-select: text; }
+#scene, #joystick, #jump-btn, .emote-bar { touch-action: none; }
+.touch-only { display: none; }
+body.touch .touch-only { display: grid; }
+body.touch .help { display: none; }
+.round-btn { place-items: center; width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); font-size: 26px; }
+#joystick { position: absolute; left: calc(20px + env(safe-area-inset-left)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 128px; height: 128px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.12), rgba(18, 10, 36, 0.6)); border: 1px solid var(--line); place-items: center; }
+#knob { width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--hot)); box-shadow: 0 0 18px rgba(0, 229, 255, 0.5); will-change: transform; }
+#jump-btn { position: absolute; right: calc(24px + env(safe-area-inset-right)); bottom: calc(40px + env(safe-area-inset-bottom)); width: 76px; height: 76px; font-size: 30px; }
+#chat-toggle { position: absolute; right: calc(24px + env(safe-area-inset-right)); bottom: calc(130px + env(safe-area-inset-bottom)); width: 52px; height: 52px; font-size: 22px; }
+body.touch #chat { display: none; left: 50%; transform: translateX(-50%); bottom: auto; top: 64px; }
+body.touch.chat-open #chat { display: block; }
+body.touch .emote-bar { bottom: auto; top: calc(62px + env(safe-area-inset-top)); left: auto; right: calc(10px + env(safe-area-inset-right)); transform: none; flex-direction: column; }
+body.touch .emote-bar button { width: 44px; height: 44px; font-size: 19px; }
+body.touch .emote-bar kbd { display: none; }
+body.touch.chat-open .emote-bar { display: none; }
+.top-bar { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); right: calc(10px + env(safe-area-inset-right)); }
+@media (max-width: 720px) { .wide-only { display: none; } .now-playing { font-size: 13px; } .pill { padding: 7px 11px; } }
+
+/* ---------- Vibe picker ---------- */
+.vibes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+@media (max-width: 420px) { .vibes { grid-template-columns: repeat(2, 1fr); } }
+.vibes button { padding: 8px 4px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.vibes button b { font-size: 20px; }
+.vibes button small { color: var(--muted); font-size: 11px; }
+.vibes button.on { border-color: var(--hot); background: rgba(255, 61, 242, 0.14); }
+
+/* ---------- Panels & modal ---------- */
+.pill { position: relative; }
+.dot { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.panel { position: absolute; top: calc(60px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: min(360px, calc(100% - 20px)); max-height: calc(100% - 140px);
+  overflow-y: auto; background: var(--panel); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; z-index: 5; }
+.panel header { display: flex; align-items: center; justify-content: space-between; }
+.panel h2 { margin: 0; font-size: 18px; } .panel h3 { margin: 8px 0 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.x { background: none; border: 0; font-size: 18px; color: var(--muted); }
+.hint { margin: 0; font-size: 13px; color: var(--muted); }
+.switch, .check { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+.switch { font-weight: 700; font-size: 16px; }
+.switch input, .check input { width: 20px; height: 20px; accent-color: var(--hot); flex: none; }
+.panel .field input { font-size: 16px; padding: 10px 12px; }
+#people-list, #connections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#people-list li, #connections li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); }
+#people-list li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#people-list li.me { opacity: 0.6; }
+.mini { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); font-size: 13px; }
+.mini.go { border-color: var(--accent); background: rgba(0, 229, 255, 0.15); }
+.mini.warn { border-color: rgba(255, 90, 122, 0.5); }
+.empty { color: var(--muted); font-style: italic; background: none !important; }
+#connections li { flex-direction: column; align-items: flex-start; }
+.handles { display: flex; flex-wrap: wrap; gap: 6px; }
+.handles a, .handles span { color: var(--text); text-decoration: none; padding: 4px 10px; border-radius: 999px; background: rgba(255, 61, 242, 0.15); font-size: 13px; -webkit-user-select: text; user-select: text; }
+.safety summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.safety ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+#modal { position: absolute; inset: 0; background: rgba(4, 2, 10, 0.6); display: grid; place-items: center; padding: 16px; z-index: 10; }
+.modal-card { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 0 60px rgba(255, 61, 242, 0.2); }
+.modal-card h2 { margin: 0; font-size: 20px; }
+.modal-card .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.modal-card .row > button { flex: 1; }
+.btn { padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); font-weight: 700; }
+.btn.go { border: 0; background: linear-gradient(90deg, var(--accent), var(--hot)); color: #120624; }
+.btn:disabled { opacity: 0.4; }
+#toasts { position: absolute; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; width: min(420px, calc(100% - 20px)); z-index: 6; pointer-events: none; }
+.toast { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: 14px; display: flex; gap: 8px; align-items: center; animation: pop 0.25s ease-out; }
+@keyframes pop { from { transform: translateY(-8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .eq i, .toast { animation: none; } #banner { transition: none; } }
+
+/* landscape phones: emotes become a bottom row between joystick and jump */
+@media (max-height: 500px) {
+  .wide-only { display: none; }
+  body.touch .emote-bar { top: auto; right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); flex-direction: row; }
+  body.touch #chat-toggle { bottom: calc(126px + env(safe-area-inset-bottom)); }
+  body.touch.chat-open #chat { top: 56px; }
+  .panel { max-height: calc(100% - 70px); }
+}
