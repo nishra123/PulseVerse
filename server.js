@@ -12,7 +12,7 @@ const PORT = process.env.PORT || 3000;
 const ROOM_CAPACITY = Number(process.env.ROOM_CAPACITY || 60);
 const TICK_HZ = 15;
 const ARENA_RADIUS = 48;
-const GENRES = ['edm', 'synthwave', 'lofi', 'hiphop'];
+const GENRES = ['playlist', 'edm', 'synthwave', 'lofi', 'hiphop'];
 
 // Every room shares one epoch. Clients turn (serverNow - SHOW_EPOCH) into a
 // song position for their vibe, so everyone hears the same beat together.
@@ -70,20 +70,12 @@ function validateName(name) {
 }
 
 // ---- Avatar sanitising ------------------------------------------------------
-const AVATAR_OPTIONS = {
-  head: ['round', 'cube', 'bean', 'cat'],
-  hat: ['none', 'cap', 'crown', 'headphones', 'beanie', 'halo'],
-  eyes: ['dots', 'visor', 'happy', 'stars'],
-  aura: ['ring', 'none', 'flame', 'sparkle'],
-};
-const isColor = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
-
+// Avatar fields are allow-listed against the same schema the client uses.
+const AVATAR_SCHEMA = require('./public/js/avatar-schema.json');
 function cleanAvatar(a = {}) {
   const out = {};
-  for (const [k, list] of Object.entries(AVATAR_OPTIONS)) out[k] = list.includes(a[k]) ? a[k] : list[0];
-  out.skin = isColor(a.skin) ? a.skin : '#ffd2a8';
-  out.outfit = isColor(a.outfit) ? a.outfit : '#7b5cff';
-  out.accent = isColor(a.accent) ? a.accent : '#00e5ff';
+  for (const [k, list] of Object.entries(AVATAR_SCHEMA.options)) out[k] = list.includes(a[k]) ? a[k] : list[0];
+  for (const [k, list] of Object.entries(AVATAR_SCHEMA.colors)) out[k] = list.includes(a[k]) ? a[k] : list[0];
   return out;
 }
 
@@ -129,7 +121,7 @@ let nextPlayerId = 1;
 function findRoom(genre) {
   for (const room of rooms.values()) if (room.genre === genre && room.players.size < ROOM_CAPACITY) return room;
   const sameGenre = [...rooms.values()].filter(r => r.genre === genre).length;
-  const room = { id: nextRoomId++, genre, number: sameGenre + 1, players: new Map(), dirty: new Set() };
+  const room = { id: nextRoomId++, genre, number: sameGenre + 1, players: new Map(), dirty: new Set(), pl: genre === 'playlist' ? newPlaylistState() : null };
   rooms.set(room.id, room);
   return room;
 }
@@ -139,6 +131,62 @@ function broadcast(room, msg, except) {
   for (const p of room.players.values()) if (p !== except && p.ws.readyState === 1) p.ws.send(data);
 }
 const sendTo = (p, msg) => p && p.ws.readyState === 1 && p.ws.send(JSON.stringify(msg));
+// ---- Synced YouTube playlist --------------------------------------------------
+// The playlist ID is fixed in the client, so clients can only ever play videos
+// from that playlist. The server just owns the shuffled order and start times
+// so everyone in a room hears the same song at the same moment.
+const crypto = require('crypto');
+const MIN_TRACK_S = 45, MAX_TRACK_S = 20 * 60, START_DELAY_MS = 2000;
+const newPlaylistState = () => ({ n: 0, order: [], pos: 0, index: -1, startedAt: 0, duration: 0, timer: null, errors: new Set() });
+
+function shuffled(n, avoidFirst) {
+  const a = [...Array(n).keys()];
+  for (let i = n - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  if (n > 1 && a[0] === avoidFirst) [a[0], a[1]] = [a[1], a[0]]; // no immediate repeat across reshuffles
+  return a;
+}
+const trackMsg = pl => ({ t: 'pl-track', index: pl.index, startedAt: pl.startedAt, duration: pl.duration, serverNow: Date.now() });
+
+function playTrack(room, pos) {
+  const pl = room.pl;
+  clearTimeout(pl.timer);
+  if (pos >= pl.order.length) { pl.order = shuffled(pl.n, pl.index); pos = 0; }
+  pl.pos = pos;
+  pl.index = pl.order[pos];
+  pl.startedAt = Date.now() + START_DELAY_MS;
+  pl.duration = 0;
+  pl.errors = new Set();
+  // safety net in case no client reports a duration (e.g. everyone's player is blocked)
+  pl.timer = setTimeout(() => playTrack(room, pl.pos + 1), START_DELAY_MS + 6 * 60_000);
+  broadcast(room, trackMsg(pl));
+}
+
+function handlePlaylist(player, room, msg) {
+  const pl = room.pl;
+  if (!pl) return;
+  if (msg.t === 'pl-info') {
+    const n = Math.floor(Number(msg.n));
+    if (!(n >= 1 && n <= 500)) return;
+    if (!pl.n) { pl.n = n; pl.order = shuffled(n); playTrack(room, 0); }
+    else if (n > pl.n) { pl.order.push(...shuffled(n).filter(i => i >= pl.n)); pl.n = n; }
+    else if (pl.index >= 0) sendTo(player, trackMsg(pl));
+  }
+  if (msg.t === 'pl-duration' && msg.index === pl.index) {
+    const d = Number(msg.d);
+    if (!(d >= MIN_TRACK_S && d <= MAX_TRACK_S) || (pl.duration && Math.abs(d - pl.duration) < 3)) return;
+    pl.duration = Math.max(pl.duration, d); // a single client can't shorten a song for everyone
+    clearTimeout(pl.timer);
+    const endsIn = pl.startedAt + pl.duration * 1000 + 1500 - Date.now();
+    pl.timer = setTimeout(() => playTrack(room, pl.pos + 1), Math.max(1000, endsIn));
+    broadcast(room, trackMsg(pl));
+  }
+  if (msg.t === 'pl-error' && msg.index === pl.index) {
+    // video unavailable / not embeddable: skip once half the room (min 1) reports it
+    pl.errors.add(player.id);
+    if (pl.errors.size >= Math.max(1, Math.ceil(room.players.size / 2))) playTrack(room, pl.pos + 1);
+  }
+}
+
 const publicPlayer = p => ({ id: p.id, name: p.name, avatar: p.avatar, x: p.x, y: p.y, z: p.z, ry: p.ry, anim: p.anim, social: p.social });
 
 // ---- Consent-based social exchange -----------------------------------------
@@ -247,6 +295,7 @@ function handleSocial(player, room, msg) {
 
 // ---- WebSocket protocol -----------------------------------------------------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+const PLAYLIST_TYPES = new Set(['pl-info', 'pl-duration', 'pl-error']);
 const SOCIAL_TYPES = new Set(['social-optin', 'connect-req', 'connect-resp', 'connect-share', 'connect-cancel', 'block', 'unblock', 'report']);
 
 wss.on('connection', ws => {
@@ -268,7 +317,7 @@ wss.on('connection', ws => {
     if (msg.t === 'join' && !player) {
       const problem = validateName(msg.name);
       if (problem) return send({ t: 'join-error', reason: problem });
-      const genre = GENRES.includes(msg.genre) ? msg.genre : 'edm';
+      const genre = GENRES.includes(msg.genre) ? msg.genre : 'playlist';
       room = findRoom(genre);
       const angle = Math.random() * Math.PI * 2;
       player = {
@@ -279,6 +328,7 @@ wss.on('connection', ws => {
       room.players.set(player.id, player);
       send({
         t: 'welcome', id: player.id, room: room.number, genre, serverNow: Date.now(), showEpoch: SHOW_EPOCH, arenaRadius: ARENA_RADIUS,
+        playlist: room.pl && room.pl.index >= 0 ? trackMsg(room.pl) : null,
         self: publicPlayer(player), players: [...room.players.values()].filter(p => p !== player).map(publicPlayer),
       });
       broadcast(room, { t: 'player-joined', player: publicPlayer(player) }, player);
@@ -288,6 +338,7 @@ wss.on('connection', ws => {
 
     if (!player) return;
     if (SOCIAL_TYPES.has(msg.t)) return handleSocial(player, room, msg);
+    if (PLAYLIST_TYPES.has(msg.t)) return handlePlaylist(player, room, msg);
 
     switch (msg.t) {
       case 'move': {
@@ -332,7 +383,7 @@ wss.on('connection', ws => {
     room.dirty.delete(player.id);
     broadcast(room, { t: 'player-left', id: player.id });
     broadcast(room, { t: 'chat', system: true, text: `${player.name} left` });
-    if (room.players.size === 0) rooms.delete(room.id);
+    if (room.players.size === 0) { if (room.pl) clearTimeout(room.pl.timer); rooms.delete(room.id); }
   });
 });
 

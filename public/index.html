@@ -38,13 +38,8 @@
           </label>
 
           <div class="group"><span>Pick your vibe</span><div class="vibes" id="vibes"></div></div>
-          <div class="group"><span>Head</span><div class="chips" data-key="head"></div></div>
-          <div class="group"><span>Eyes</span><div class="chips" data-key="eyes"></div></div>
-          <div class="group"><span>Headwear</span><div class="chips" data-key="hat"></div></div>
-          <div class="group"><span>Aura</span><div class="chips" data-key="aura"></div></div>
-          <div class="group"><span>Skin</span><div class="swatches" data-key="skin"></div></div>
-          <div class="group"><span>Outfit</span><div class="swatches" data-key="outfit"></div></div>
-          <div class="group"><span>Glow</span><div class="swatches" data-key="accent"></div></div>
+          <div class="tabs" id="custom-tabs" role="tablist"></div>
+          <div id="custom-panel"></div>
 
           <button id="join" class="primary" disabled>Join the show</button>
           <small id="join-error" class="error"></small>
@@ -68,6 +63,18 @@
     </div>
 
     <div id="toasts"></div>
+
+    <!-- Now playing (YouTube player must stay visible while it plays) -->
+    <div id="np" hidden>
+      <div class="np-video"><div id="yt-mount"></div><button id="np-tap" hidden>▶ Tap to start the music</button></div>
+      <div class="np-info">
+        <small>NOW PLAYING</small>
+        <strong id="np-song">Loading playlist…</strong>
+        <span id="np-artist"></span>
+        <small class="np-credit" id="np-credit"></small>
+        <a id="np-link" target="_blank" rel="noopener noreferrer" hidden>Watch on YouTube ↗</a>
+      </div>
+    </div>
 
     <div id="chat">
       <ul id="chat-log"></ul>

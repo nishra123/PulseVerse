@@ -1,0 +1,37 @@
+{
+  "tabs": [
+    { "name": "Body", "keys": ["body", "height", "skin"] },
+    { "name": "Face", "keys": ["eyes", "facial", "freckles"] },
+    { "name": "Hair", "keys": ["hair", "hairColor"] },
+    { "name": "Outfit", "keys": ["top", "topColor", "bottom", "bottomColor", "shoes", "shoeColor"] },
+    { "name": "Extras", "keys": ["acc", "neck", "band", "glowColor"] }
+  ],
+  "options": {
+    "body": ["average", "slim", "athletic", "curvy"],
+    "height": ["medium", "short", "tall"],
+    "facial": ["none", "stubble", "mustache", "beard"],
+    "freckles": ["no", "yes"],
+    "hair": ["short", "buzz", "quiff", "long", "ponytail", "bun", "curly", "bald"],
+    "top": ["tshirt", "hoodie", "leather", "flannel", "tank"],
+    "bottom": ["jeans", "joggers", "shorts", "skirt"],
+    "shoes": ["sneakers", "hightops", "boots"],
+    "acc": ["none", "sunglasses", "headphones", "cap", "beanie"],
+    "neck": ["none", "chain"],
+    "band": ["none", "one wrist", "both wrists"]
+  },
+  "colors": {
+    "skin": ["#f6d7c3", "#efc6a4", "#e0ac84", "#c68b62", "#a8714b", "#8a5636", "#6b3f26", "#4a2b1b"],
+    "eyes": ["#5b3a1e", "#8a5a2b", "#6b7a3a", "#3f7f5f", "#3c6fa8", "#7d8a96"],
+    "hairColor": ["#1b1410", "#3b2416", "#6a4428", "#b8894f", "#e3c77f", "#8f3b1d", "#b8b8b8", "#ff5fb4", "#3f6dff"],
+    "topColor": ["#f2f2f2", "#16161c", "#c0262d", "#2d4fd6", "#2f7d4a", "#f2b632", "#7b5cff", "#ff6aa8"],
+    "bottomColor": ["#2b4a7e", "#16161c", "#5b5f66", "#e8e1d4", "#6b4f33", "#7b5cff"],
+    "shoeColor": ["#f5f5f5", "#16161c", "#c0262d", "#2d4fd6", "#8a6440", "#2bff88"],
+    "glowColor": ["#00e5ff", "#ff3df2", "#fff200", "#4dffa6", "#ff6b00"]
+  },
+  "labels": {
+    "body": "Body type", "height": "Height", "skin": "Skin tone", "eyes": "Eye colour", "facial": "Facial hair", "freckles": "Freckles",
+    "hair": "Hairstyle", "hairColor": "Hair colour", "top": "Top", "topColor": "Top colour", "bottom": "Bottoms", "bottomColor": "Bottoms colour",
+    "shoes": "Shoes", "shoeColor": "Shoe colour", "acc": "Headwear", "neck": "Neck", "band": "LED wristband", "glowColor": "Glow colour",
+    "tshirt": "T-shirt", "leather": "Leather jacket", "flannel": "Flannel shirt", "tank": "Tank top", "hightops": "High-tops"
+  }
+}

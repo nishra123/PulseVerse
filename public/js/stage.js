@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildAvatar, randomAvatar, animateAvatar, playEmote } from './avatar.js';
+import { Stadium } from './stadium.js';
+import { material } from './textures.js';
 
 const PALETTES = {
   'Intro': ['#4b2bff', '#00e5ff'],
@@ -19,7 +21,8 @@ export class Stage {
     this.scene = scene;
     this.colA = new THREE.Color('#4b2bff');
     this.colB = new THREE.Color('#00e5ff');
-    this.buildEnvironment();
+    this.buildEnvironment(opts);
+    this.nowPlaying = '';
     this.buildStage();
     this.buildDJ();
     this.buildLasers();
@@ -28,43 +31,20 @@ export class Stage {
     this.lastBeat = -1;
   }
 
-  buildEnvironment() {
+  buildEnvironment(opts) {
     const s = this.scene;
     s.background = new THREE.Color('#05030c');
-    s.fog = new THREE.FogExp2('#07041a', 0.012);
-    s.add(new THREE.HemisphereLight('#6a5cff', '#080410', 0.6));
-    const moon = new THREE.DirectionalLight('#b9a8ff', 0.7);
-    moon.position.set(20, 40, 30);
+    s.fog = new THREE.FogExp2('#0a0618', 0.0055);
+    this.hemi = new THREE.HemisphereLight('#6a5cff', '#120a20', 1.0);
+    s.add(this.hemi);
+    // stage wash: coloured light thrown from the rig onto the crowd and stands
+    this.wash = new THREE.DirectionalLight('#ff3df2', 1.4);
+    this.wash.position.set(0, 30, -40); this.wash.target.position.set(0, 0, 30);
+    s.add(this.wash, this.wash.target);
+    const moon = new THREE.DirectionalLight('#b9a8ff', 0.6);
+    moon.position.set(30, 80, 60);
     s.add(moon);
-
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: '#0c0820', roughness: 0.35, metalness: 0.6 }));
-    floor.rotation.x = -Math.PI / 2;
-    s.add(floor);
-    const grid = new THREE.PolarGridHelper(50, 24, 10, 64, '#3a2a80', '#1e1650');
-    grid.position.y = 0.01;
-    s.add(grid);
-    this.grid = grid;
-
-    // stars
-    const n = 1500, pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const v = new THREE.Vector3().randomDirection().multiplyScalar(200 + Math.random() * 60);
-      v.y = Math.abs(v.y) + 10;
-      pos.set([v.x, v.y, v.z], i * 3);
-    }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    s.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 0.7, fog: false })));
-
-    // glowing pillars around the arena edge
-    this.pillars = [];
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      if (Math.sin(a) < -0.5) continue; // leave the stage side open
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.6, 10, 0.6), new THREE.MeshBasicMaterial({ color: '#7b5cff' }));
-      p.position.set(Math.cos(a) * 52, 5, Math.sin(a) * 52 + 5);
-      s.add(p);
-      this.pillars.push(p);
-    }
+    this.stadium = new Stadium(s, { mobile: opts.mobile });
   }
 
   buildStage() {
@@ -107,7 +87,7 @@ export class Stage {
     }
 
     // truss arch with spotlights
-    const truss = new THREE.Mesh(new THREE.TorusGeometry(26, 0.5, 8, 64, Math.PI), new THREE.MeshStandardMaterial({ color: '#2a2450', metalness: 0.9 }));
+    const truss = new THREE.Mesh(new THREE.TorusGeometry(26, 0.5, 8, 64, Math.PI), material('metal', '#7c7f88'));
     truss.position.set(0, 0, -6);
     g.add(truss);
     this.beams = [];
@@ -253,6 +233,12 @@ export class Stage {
       }
       g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = 'bold 44px system-ui'; g.textAlign = 'center';
       g.fillText(name === 'Zero Gravity' ? 'ZERO  G' : name === 'THE DROP' ? 'D R O P' : 'P U L S E', W / 2, 62);
+      if (this.nowPlaying) {
+        g.fillStyle = 'rgba(5,3,12,0.75)'; g.fillRect(0, H - 30, W, 30);
+        g.fillStyle = '#fff'; g.font = 'bold 18px system-ui';
+        const txt = '♪  ' + this.nowPlaying, tw = g.measureText(txt).width + 80, x = W - ((t * 60) % (tw + W));
+        g.textAlign = 'left'; g.fillText(txt, x, H - 10); g.textAlign = 'center';
+      }
     }
     this.ledTex.needsUpdate = true;
   }
@@ -289,7 +275,9 @@ export class Stage {
     this.boothStrip.material.color.copy(this.colA).multiplyScalar(0.6 + pulse);
     this.djCore.material.color.copy(this.colB);
     this.djCore.rotation.y += dt * 2;
-    this.pillars.forEach((p, i) => p.material.color.copy(i % 2 ? this.colA : this.colB).multiplyScalar(0.3 + pulse));
+    this.hemi.color.copy(this.colA).multiplyScalar(0.5 + pulse * 0.4);
+    this.wash.color.copy(this.colB); this.wash.intensity = sec.intermission ? 0.2 : 0.6 + pulse * 1.2;
+    this.stadium.update(dt, show, energy, t, this.colA, this.colB, this.nowPlaying);
     this.speakers.forEach(s => { s.scale.setScalar(1 + pulse * 0.15); s.material.color.copy(this.colB).multiplyScalar(0.4 + pulse); });
 
     // DJ moves

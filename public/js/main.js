@@ -3,9 +3,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildAvatar, nameTag, animateAvatar, playEmote, randomAvatar, OPTIONS, COLORS } from './avatar.js';
+import { buildAvatar, nameTag, animateAvatar, playEmote, randomAvatar, normalizeAvatar, SCHEMA } from './avatar.js';
 import { Stage } from './stage.js';
 import { Music, makeShow, GENRES } from './show.js';
+import { SyncedPlaylist } from './playlist.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -61,7 +62,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 camera.position.set(0, 8, 40);
-const stage = new Stage(scene, { npcs: isMobile ? 14 : 36 });
+const stage = new Stage(scene, { npcs: isMobile ? 10 : 24, mobile: isMobile });
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -93,12 +94,12 @@ function adaptQuality(now) {
 // ---------------------------------------------------------------------------
 // Lobby: username, vibe and avatar customiser with live 3D preview
 // ---------------------------------------------------------------------------
-let genre = GENRES[store.get('pulseverse.genre')] ? store.get('pulseverse.genre') : 'edm';
+let genre = GENRES[store.get('pulseverse.genre')] ? store.get('pulseverse.genre') : 'playlist';
 let show = makeShow(genre);
 const music = new Music(showTime, genre);
 
 for (const [id, g] of Object.entries(GENRES)) {
-  const b = el('button', { type: 'button' }, el('b', { textContent: g.emoji }), el('span', { textContent: g.label }), el('small', { textContent: `${g.bpm} BPM` }));
+  const b = el('button', { type: 'button' }, el('b', { textContent: g.emoji }), el('span', { textContent: g.label }), el('small', { textContent: g.playlist ? g.tagline : `${g.bpm} BPM` }));
   b.dataset.v = id;
   b.onclick = () => { genre = id; show = makeShow(id); music.setGenre(id); store.set('pulseverse.genre', id); markVibe(); };
   $('vibes').append(b);
@@ -106,39 +107,50 @@ for (const [id, g] of Object.entries(GENRES)) {
 const markVibe = () => [...$('vibes').children].forEach(b => b.classList.toggle('on', b.dataset.v === genre));
 markVibe();
 
-let look = store.get('pulseverse.avatar') || randomAvatar();
+let look = normalizeAvatar(store.get('pulseverse.avatar2') || randomAvatar());
 const previewCanvas = $('preview');
 const pr = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true });
 pr.setPixelRatio(Math.min(devicePixelRatio, 2));
+pr.toneMapping = THREE.ACESFilmicToneMapping;
 const ps = new THREE.Scene();
-ps.add(new THREE.HemisphereLight('#ffffff', '#3a2a80', 1.4));
-const key = new THREE.DirectionalLight('#ffffff', 1.4); key.position.set(2, 3, 4); ps.add(key);
-const pcam = new THREE.PerspectiveCamera(35, 1, 0.1, 50);
-pcam.position.set(0, 1.25, 4.6); pcam.lookAt(0, 0.95, 0);
-let previewAvatar;
+ps.add(new THREE.HemisphereLight('#dcd6ff', '#2a1f55', 1.3));
+const key = new THREE.DirectionalLight('#fff2e6', 2.2); key.position.set(1.5, 2.5, 3); ps.add(key);
+const rim = new THREE.DirectionalLight('#ff3df2', 1.6); rim.position.set(-2, 1.5, -2); ps.add(rim);
+const pcam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+const camFull = { pos: new THREE.Vector3(0, 1.0, 4.9), look: new THREE.Vector3(0, 0.98, 0) };
+const camFace = { pos: new THREE.Vector3(0, 1.7, 1.25), look: new THREE.Vector3(0, 1.66, 0) };
+let camTarget = camFull;
+pcam.position.copy(camFull.pos); pcam.lookAt(camFull.look);
+let previewAvatar, activeTab = 'Body', previewYaw = 0, previewDrag = null;
+previewCanvas.style.touchAction = 'none';
+previewCanvas.addEventListener('pointerdown', e => { previewDrag = e.clientX; previewCanvas.setPointerCapture(e.pointerId); });
+previewCanvas.addEventListener('pointermove', e => { if (previewDrag === null) return; previewYaw += (e.clientX - previewDrag) * 0.012; previewDrag = e.clientX; });
+previewCanvas.addEventListener('pointerup', () => { previewDrag = null; });
+const label = k => SCHEMA.labels[k] || k.charAt(0).toUpperCase() + k.slice(1);
 function rebuildPreview() {
+  const rot = previewAvatar?.rotation.y || 0;
   if (previewAvatar) ps.remove(previewAvatar);
   previewAvatar = buildAvatar(look);
+  previewAvatar.rotation.y = rot;
   ps.add(previewAvatar);
-  store.set('pulseverse.avatar', look);
-  document.querySelectorAll('.chips[data-key], .swatches[data-key]').forEach(c => {
-    [...c.children].forEach(b => b.classList.toggle('on', b.dataset.v === look[c.dataset.key]));
-  });
+  store.set('pulseverse.avatar2', look);
+  renderCustomizer();
 }
-document.querySelectorAll('.chips').forEach(c => {
-  for (const v of OPTIONS[c.dataset.key]) {
-    const b = el('button', { type: 'button', textContent: v }); b.dataset.v = v;
-    b.onclick = () => { look[c.dataset.key] = v; rebuildPreview(); playEmote(previewAvatar, 'wave'); };
-    c.append(b);
-  }
-});
-document.querySelectorAll('.swatches').forEach(c => {
-  for (const v of COLORS[c.dataset.key]) {
-    const b = el('button', { type: 'button', title: v }); b.style.background = v; b.dataset.v = v;
-    b.onclick = () => { look[c.dataset.key] = v; rebuildPreview(); };
-    c.append(b);
-  }
-});
+function renderCustomizer() {
+  const tabs = $('custom-tabs'), panel = $('custom-panel');
+  tabs.replaceChildren(...SCHEMA.tabs.map(t => el('button', { type: 'button', role: 'tab', className: t.name === activeTab ? 'on' : '', textContent: t.name, onclick: () => { activeTab = t.name; camTarget = t.name === 'Face' || t.name === 'Hair' ? camFace : camFull; renderCustomizer(); } })));
+  const tab = SCHEMA.tabs.find(t => t.name === activeTab);
+  panel.replaceChildren(...tab.keys.map(k => {
+    const row = el('div', { className: SCHEMA.colors[k] ? 'swatches' : 'chips' });
+    if (SCHEMA.colors[k]) for (const v of SCHEMA.colors[k]) {
+      const b = el('button', { type: 'button', title: v, className: look[k] === v ? 'on' : '', onclick: () => { look[k] = v; rebuildPreview(); } });
+      b.style.background = v; row.append(b);
+    } else for (const v of SCHEMA.options[k]) {
+      row.append(el('button', { type: 'button', className: look[k] === v ? 'on' : '', textContent: label(v), onclick: () => { look[k] = v; rebuildPreview(); playEmote(previewAvatar, 'wave'); } }));
+    }
+    return el('div', { className: 'group' }, el('span', { textContent: label(k) }), row);
+  }));
+}
 $('randomize').onclick = () => { look = randomAvatar(); rebuildPreview(); playEmote(previewAvatar, 'spin'); };
 rebuildPreview();
 
@@ -207,7 +219,7 @@ handlers.welcome = m => {
   store.set('pulseverse.name', myName);
   arenaRadius = m.arenaRadius;
   if (m.genre !== genre) { genre = m.genre; show = makeShow(genre); music.setGenre(genre); }
-  music.start();
+  startAudio(m);
   me = { id: m.id, name: myName, social: false, obj: spawnAvatar(m.self), vy: 0 };
   setTag(me, true);
   for (const p of m.players) addOther(p);
@@ -257,11 +269,17 @@ function addChat(name, text, system) {
   log.scrollTop = log.scrollHeight;
 }
 const chatInput = $('chat-input');
+let lastChatSent = { text: '', at: 0 };
 chatInput.addEventListener('keydown', e => {
   e.stopPropagation();
+  if (e.isComposing || e.keyCode === 229) return; // mobile keyboards: ignore Enter while composing a word
   if (e.key === 'Enter') {
+    e.preventDefault();
     const text = chatInput.value.trim();
-    if (text) send({ t: 'chat', text }); // server echoes it back (after contact redaction)
+    const now = Date.now();
+    // The message is shown only when the server echoes it back (once, after contact redaction),
+    // and an identical message within 1s is treated as an accidental double-send.
+    if (text && !(text === lastChatSent.text && now - lastChatSent.at < 1000)) { send({ t: 'chat', text }); lastChatSent = { text, at: now }; }
     chatInput.value = ''; chatInput.blur();
     document.body.classList.remove('chat-open');
   }
@@ -290,7 +308,42 @@ function emote(e) {
 document.querySelectorAll('[data-emote]').forEach(b => b.onclick = () => emote(b.dataset.emote));
 
 let muted = false;
-$('mute').onclick = () => { muted = !muted; music.unlock(); music.setMuted(muted); $('mute').textContent = muted ? '🔇' : '🔊'; };
+$('mute').onclick = () => { muted = !muted; music.unlock(); music.setMuted(muted); playlist?.setMuted(muted); $('mute').textContent = muted ? '🔇' : '🔊'; };
+
+// ---------------------------------------------------------------------------
+// Music: synced YouTube playlist (with credits) or the in-browser synth set
+// ---------------------------------------------------------------------------
+let playlist = null;
+const serverNow = () => Date.now() + clock.offset;
+function startAudio(m) {
+  if (!GENRES[genre].playlist) { music.start(); return; }
+  $('np').hidden = false;
+  playlist = new SyncedPlaylist($('yt-mount'), {
+    serverNow, send,
+    onTrack: showCredit,
+    onNeedTap: need => { $('np-tap').hidden = !need; },
+    onStatus: text => {
+      $('np-song').textContent = 'Synth set';
+      $('np-artist').textContent = 'NOVA';
+      $('np-credit').textContent = text;
+      if (playlist?.failed) { $('np').querySelector('.np-video').hidden = true; music.setGenre('edm'); music.start(); }
+    },
+  });
+  playlist.init();
+  if (m.playlist) playlist.setTrack(m.playlist);
+}
+handlers['pl-track'] = m => playlist?.setTrack(m);
+$('np-tap').onclick = () => playlist?.tapToPlay();
+
+function showCredit(c) {
+  $('np-song').textContent = c.song;
+  $('np-artist').textContent = c.artist;
+  $('np-credit').textContent = c.channel ? `Music provided by ${c.channel}` : '';
+  const link = $('np-link');
+  if (/^[\w-]{11}$/.test(c.videoId || '')) { link.href = `https://www.youtube.com/watch?v=${c.videoId}`; link.hidden = false; } else link.hidden = true;
+  stage.nowPlaying = `${c.song} — ${c.artist}`;
+  toast(`🎵 Now playing: ${c.song} — ${c.artist}`, 5000);
+}
 $('fullscreen').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -619,7 +672,7 @@ function frame(now) {
   last = now;
   const t = showTime();
   const st = show.state(t);
-  const energy = music.energy() || st.section.energy * 0.5;
+  const energy = music.energy() || st.section.energy * (0.45 + Math.pow(1 - (st.beat % 1), 3) * 0.4);
 
   stage.update(dt, st, energy, t);
   bloom.strength = 0.45 + Math.pow(1 - (st.beat % 1), 2) * 0.35 * st.section.energy;
@@ -651,7 +704,10 @@ function frame(now) {
     camera.position.set(Math.sin(a) * 38, 9 + Math.sin(t * 0.2) * 3, 8 + Math.cos(a) * 30);
     camera.lookAt(0, 8, -28);
     if (previewAvatar) {
-      previewAvatar.rotation.y += dt * 0.6;
+      if (!previewDrag) previewYaw += (Math.sin(t * 0.5) * 0.25 - previewYaw) * Math.min(1, dt * 1.5); // face front, gentle sway
+      previewAvatar.rotation.y = previewYaw;
+      pcam.position.lerp(camTarget.pos, Math.min(1, dt * 4));
+      pcam.lookAt(camTarget.look);
       animateAvatar(previewAvatar, dt, st.beat, false, 0.8);
       const w = previewCanvas.clientWidth, h = previewCanvas.clientHeight;
       if (w && previewCanvas.width !== Math.floor(w * pr.getPixelRatio())) { pr.setSize(w, h, false); pcam.aspect = w / h; pcam.updateProjectionMatrix(); }

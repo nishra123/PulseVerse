@@ -6,6 +6,10 @@
 |---|---|
 | ![Lobby](docs/lobby.png) | ![Drop](docs/the-drop.png) |
 
+| Stadium | Human avatars |
+|---|---|
+| ![Stadium](docs/stadium.png) | ![Avatars](docs/avatars.png) |
+
 | Phone controls | Consent-based connect |
 |---|---|
 | <img src="docs/mobile.png" width="280"> | <img src="docs/connect-request.png" width="280"> |
@@ -15,6 +19,28 @@
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nishra123/PulseVerse)
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
+
+## What's new in v0.3
+
+### 🎵 Real songs from a YouTube playlist (with credits)
+- The **Playlist** vibe (default) plays [this playlist](https://www.youtube.com/playlist?list=PLRBp0Fe2Gpgn8Y9qI-p0aTxVtw8onBSFj) in a random order, one song after another.
+- Everyone in a room hears the **same song at the same moment**. The server shuffles the order and broadcasts each track's start time; every browser keeps its player within ~1.5 s of that.
+- **Credits on screen:** a "Now playing" card shows song, artist, "Music provided by &lt;channel&gt;" and a *Watch on YouTube* link. The title also scrolls on the stage LED wall and the stadium ribbon board.
+- Uses YouTube's **official embedded player**: plays count as YouTube views for the artists, and the player stays visible (YouTube's API terms require ≥200×200 px, no hidden players).
+- The playlist ID is fixed in the code, so nobody can make a room play other videos. Unavailable or non-embeddable videos are skipped automatically.
+- If YouTube can't load (blocked network, school Wi-Fi…), it falls back to the built-in synth set.
+- iPhone/Safari may need one tap on the player ("▶ Tap to start the music").
+
+### 🧍 Human avatars
+Jointed skeleton (hips, knees, ankles, shoulders, elbows, neck) with walk, groove and emote animations. Options modelled on popular avatar creators:
+**Body** (type, height, 8 skin tones) · **Face** (eye colour, facial hair, freckles) · **Hair** (8 styles, 9 colours) · **Outfit** (T-shirt, hoodie, leather jacket, flannel, tank · jeans, joggers, shorts, skirt · sneakers, high-tops, boots) · **Extras** (sunglasses, headphones, cap, beanie, chain, LED wristbands).
+Materials are **generated textures with normal maps** (`public/js/textures.js`): cotton jersey, denim twill, fleece, pebbled leather, flannel plaid, knit, skin pores, hair strands. They are fully original (no licensing issues, nothing to download). The face is painted per avatar (iris, lids, brows, lips, freckles, beard).
+
+### 🏟️ Stadium
+Two raked seating tiers with ~2,600 animated fans (900 on phones) who jump on the beat and raise **phone lights** in the chill sections, a scrolling **LED ribbon board**, roof canopy, four **floodlight towers** (on only between shows), steel **crowd barricade**, tiled event flooring, coloured **stage wash** lighting and a night-sky dome.
+
+### 🐛 Fixes
+- Chat messages appeared twice for the sender (shown locally *and* echoed by the server). Now they are shown once, after the server echo. Android keyboard double-Enter is ignored too.
 
 ## What's new in v0.2
 

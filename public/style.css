@@ -153,3 +153,29 @@ body.touch.chat-open .emote-bar { display: none; }
   body.touch.chat-open #chat { top: 56px; }
   .panel { max-height: calc(100% - 70px); }
 }
+
+/* ---------- Now playing card ---------- */
+#np { position: absolute; left: calc(10px + env(safe-area-inset-left)); top: calc(60px + env(safe-area-inset-top)); display: flex; gap: 10px; align-items: stretch;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px; max-width: min(460px, calc(100% - 20px)); z-index: 4; }
+.np-video { position: relative; width: 200px; height: 200px; flex: none; border-radius: 10px; overflow: hidden; background: #000; }
+.np-video iframe, #yt-mount { width: 200px; height: 200px; display: block; border: 0; }
+#np-tap { position: absolute; inset: 0; border: 0; background: rgba(7, 4, 15, 0.82); color: #fff; font-weight: 800; font-size: 15px; }
+.np-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 4px 4px 0; }
+.np-info small { color: var(--muted); font-size: 11px; letter-spacing: 0.08em; }
+#np-song { font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+#np-artist { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.np-credit { letter-spacing: 0 !important; line-height: 1.35; }
+#np-link { margin-top: auto; color: var(--hot); font-size: 13px; text-decoration: none; }
+/* phones: info goes under a fixed-size player (YouTube requires >= 200x200) */
+body.touch #np { flex-direction: column; width: 216px; top: calc(56px + env(safe-area-inset-top)); }
+body.touch .np-info { padding: 0 2px; }
+body.touch #np-song { font-size: 14px; } body.touch #np-link, body.touch .np-credit { display: none; }
+@media (max-height: 500px) { body.touch #np { flex-direction: row; width: auto; top: 54px; } body.touch .np-info { max-width: 150px; } }
+@media (min-width: 721px) { #chat { bottom: 74px; } }
+
+/* ---------- Avatar creator tabs ---------- */
+.tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line); overflow-x: auto; }
+.tabs button { flex: 1; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.tabs button.on { background: linear-gradient(90deg, rgba(0, 229, 255, 0.25), rgba(255, 61, 242, 0.25)); color: var(--text); }
+#custom-panel { display: flex; flex-direction: column; gap: 12px; min-height: 230px; }
+.chips button { text-transform: none; }

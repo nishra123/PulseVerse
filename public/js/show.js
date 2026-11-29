@@ -19,7 +19,7 @@ const BASE_SECTIONS = [
 ];
 
 const _ = null;
-export const GENRES = {
+const SYNTH_GENRES = {
   edm: {
     label: 'EDM', emoji: '⚡', bpm: 128, energyScale: 1,
     chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], // Am F C G
@@ -58,6 +58,9 @@ export const GENRES = {
     leadSteps: [0, 2, 8, 11],
   },
 };
+
+// "Playlist" plays the synced YouTube playlist; visuals follow an EDM-tempo light show.
+export const GENRES = { playlist: { ...SYNTH_GENRES.edm, label: 'Playlist', emoji: '🎵', playlist: true, tagline: 'Real songs' }, ...SYNTH_GENRES };
 
 /** Timing helpers + section lookup for one genre. */
 export function makeShow(genreId) {
