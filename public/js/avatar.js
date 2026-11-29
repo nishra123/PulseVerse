@@ -86,8 +86,8 @@ function faceTexture(o) {
   const beardPath = () => { g.beginPath(); g.moveTo(cx - 46, cy + 10); g.quadraticCurveTo(cx - 44, cy + 56, cx, cy + 70); g.quadraticCurveTo(cx + 44, cy + 56, cx + 46, cy + 10); g.quadraticCurveTo(cx + 36, cy + 30, cx + 18, cy + 27); g.lineTo(cx - 18, cy + 27); g.quadraticCurveTo(cx - 36, cy + 30, cx - 46, cy + 10); g.closePath(); };
   if (o.facial === 'stubble' || o.facial === 'beard') {
     g.save(); beardPath(); g.clip();
-    g.fillStyle = `rgba(${rgb},${o.facial === 'beard' ? 0.72 : 0.18})`; g.fillRect(0, 0, W, H);
-    dots(o.facial === 'beard' ? 2500 : 1400, () => [cx - 55 + Math.random() * 110, cy + Math.random() * 75], o.facial === 'beard' ? 0.9 : 0.35, 1.1);
+    g.fillStyle = `rgba(${rgb},${o.facial === 'beard' ? 0.72 : 0.06})`; g.fillRect(0, 0, W, H);
+    dots(o.facial === 'beard' ? 2500 : 1600, () => [cx - 55 + Math.random() * 110, cy + Math.random() * 75], o.facial === 'beard' ? 0.9 : 0.16, 0.9);
     g.restore();
   }
   if (o.facial === 'mustache' || o.facial === 'beard') {
@@ -205,7 +205,7 @@ function printTexture(seed, base) {
 }
 
 const lathe = (key, points) => cached(key, () => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 28));
-const HIPS_PROFILE = [[0.02, -0.09], [0.1, -0.085], [0.15, -0.04], [0.163, 0.04], [0.155, 0.15]];
+const HIPS_PROFILE = [[0.02, -0.1], [0.1, -0.095], [0.142, -0.055], [0.153, 0.02], [0.151, 0.15]];
 const CHEST_PROFILE = [[0.155, 0.13], [0.146, 0.2], [0.158, 0.3], [0.178, 0.4], [0.182, 0.47], [0.165, 0.52], [0.11, 0.56], [0.05, 0.58]];
 const mesh = (geo, mat, parent, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
 const joint = (parent, x, y, z = 0) => { const j = new THREE.Group(); j.position.set(x, y, z); parent.add(j); return j; };
@@ -241,7 +241,7 @@ export function buildAvatar(input) {
     if (o.bottom === 'shorts') mesh(cached('shortcuff', () => new THREE.CylinderGeometry(0.078, 0.074, 0.12, 16)), bottom, hip, 0, -0.3).scale.setScalar(B.limb);
     const knee = joint(hip, 0, -0.43);
     const legMat = o.bottom === 'jeans' || o.bottom === 'joggers' ? bottom : skin;
-    mesh(cached('kneeJ', () => new THREE.SphereGeometry(0.052, 16, 12)), legMat, knee).scale.setScalar(B.limb);
+    mesh(cached('kneeJ', () => new THREE.SphereGeometry(0.046, 16, 12)), legMat, knee).scale.set(B.limb, B.limb * 0.8, B.limb * 0.92);
     mesh(taperGeo('calf', 0.43, 0.066 * B.limb, CALF), legMat, knee);
     if (o.bottom === 'joggers') mesh(cached('cuff', () => new THREE.TorusGeometry(0.05, 0.016, 8, 16)), bottom, knee, 0, -0.4).rotation.x = Math.PI / 2;
     const ankle = joint(knee, 0, -0.43);
@@ -287,14 +287,14 @@ export function buildAvatar(input) {
   const headMat = skinMaterial(faceTexture(o), skinSurf.normalMap, o.skin);
   mesh(headGeo(), headMat, head).scale.set(0.92, 1.1, 1);
   // nose: bridge, tip and nostril wings
-  const bridge = mesh(cached('bridge', () => new THREE.CapsuleGeometry(0.008, 0.03, 4, 8)), skin, head, 0, 0.004, 0.108); bridge.rotation.x = -0.3;
-  mesh(cached('nosetip', () => new THREE.SphereGeometry(0.013, 14, 10)), skin, head, 0, -0.016, 0.118).scale.set(1, 0.9, 1);
-  for (const sx of [-1, 1]) mesh(cached('nostril', () => new THREE.SphereGeometry(0.009, 10, 8)), skin, head, sx * 0.012, -0.02, 0.111);
+  const bridge = mesh(cached('bridge', () => new THREE.CapsuleGeometry(0.0065, 0.028, 4, 8)), skin, head, 0, 0.004, 0.107); bridge.rotation.x = -0.3;
+  mesh(cached('nosetip', () => new THREE.SphereGeometry(0.0095, 14, 10)), skin, head, 0, -0.017, 0.117).scale.set(1, 0.85, 0.9);
+  for (const sx of [-1, 1]) mesh(cached('nostril', () => new THREE.SphereGeometry(0.0062, 10, 8)), skin, head, sx * 0.0095, -0.02, 0.111);
   // 3D eyeballs set into the painted eye sockets
   const eyes = [];
   for (const sx of [-1, 1]) {
-    const az = sx * 0.27, el = 0.1, R = 0.112;
-    const eye = mesh(cached('eyeball', () => new THREE.SphereGeometry(0.0145, 24, 16)), eyeMaterial(o.eyes), head, Math.sin(az) * Math.cos(el) * R * 0.92, Math.sin(el) * R * 1.1, Math.cos(az) * Math.cos(el) * R * 0.96);
+    const az = sx * 0.27, el = 0.1, R = 0.113;
+    const eye = mesh(cached('eyeball', () => new THREE.SphereGeometry(0.0108, 24, 16)), eyeMaterial(o.eyes), head, Math.sin(az) * Math.cos(el) * R * 0.9, Math.sin(el) * R * 1.1, Math.cos(az) * Math.cos(el) * R * 0.9);
     eye.rotation.set(-el, az, 0); eye.userData.base = { x: -el, y: az };
     eyes.push(eye);
   }
@@ -310,7 +310,7 @@ export function buildAvatar(input) {
     if (o.top !== 'tank') mesh(cached('delt', () => new THREE.SphereGeometry(0.054, 14, 10)), top, shoulder, -s * 0.01, -0.01).scale.setScalar(B.limb);
     mesh(taperGeo('upperarm', 0.29, 0.05 * B.limb, UPPER_ARM), o.top === 'tank' ? skin : top, shoulder);
     const elbow = joint(shoulder, 0, -0.29);
-    mesh(cached('elbowJ', () => new THREE.SphereGeometry(0.04, 14, 10)), longSleeve ? top : skin, elbow).scale.setScalar(B.limb);
+    mesh(cached('elbowJ', () => new THREE.SphereGeometry(0.035, 14, 10)), longSleeve ? top : skin, elbow).scale.setScalar(B.limb);
     mesh(taperGeo('forearm', 0.26, 0.045 * B.limb, FOREARM), longSleeve ? top : skin, elbow);
     const wrist = joint(elbow, 0, -0.26);
     mesh(handGeo(s), skin, wrist).rotation.y = s * Math.PI / 2 * 0.85; // palms toward the thighs
