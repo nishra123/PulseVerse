@@ -154,13 +154,11 @@ body.touch.chat-open .emote-bar { display: none; }
   .panel { max-height: calc(100% - 70px); }
 }
 
-/* ---------- YouTube tile (>= 200x200 per YouTube's terms) ---------- */
-#np { position: fixed; left: 10px; top: 58px; width: 200px; z-index: 4; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #000; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
-.np-bar { display: flex; align-items: center; justify-content: space-between; height: 22px; padding: 0 4px 0 8px; font-size: 11px; color: var(--muted); background: var(--panel); cursor: grab; touch-action: none; }
-.np-bar button { border: 0; background: none; color: var(--muted); font-size: 13px; padding: 2px 6px; }
-.np-video { position: relative; width: 200px; height: 200px; }
-.np-video iframe, #yt-mount { width: 200px; height: 200px; display: block; border: 0; }
-#np-tap { position: absolute; inset: 0; border: 0; background: rgba(7, 4, 15, 0.82); color: #fff; font-weight: 800; font-size: 15px; }
+/* ---------- YouTube video on the stadium screen ---------- */
+#np { position: fixed; left: 0; top: 0; width: 640px; height: 360px; transform-origin: 0 0; pointer-events: none !important; z-index: 0; background: #000; }
+#np.tappable { pointer-events: auto !important; z-index: 9; }
+#np iframe, #yt-mount { width: 640px; height: 360px; display: block; border: 0; }
+#np-tap { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 6; padding: 14px 22px; border: 0; border-radius: 999px; font-weight: 800; color: #120624; background: linear-gradient(90deg, var(--accent), var(--hot)); box-shadow: 0 0 30px rgba(255, 61, 242, 0.5); }
 @media (min-width: 721px) { #chat { bottom: 74px; } }
 
 /* ---------- Avatar creator tabs ---------- */

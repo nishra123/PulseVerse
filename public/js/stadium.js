@@ -61,8 +61,7 @@ export class Stadium {
     const field = new THREE.Mesh(new THREE.CircleGeometry(56, 72), tiles);
     field.rotation.x = -Math.PI / 2;
     this.group.add(field);
-    const apron = material('concrete', '#3b3a40');
-    apron.map.repeat.set(30, 4); apron.normalMap.repeat.set(30, 4);
+    const apron = material('concrete', '#3b3a40', { repeat: [30, 4] });
     const ring = new THREE.Mesh(new THREE.RingGeometry(56, 70, 72, 1), apron);
     ring.rotation.x = -Math.PI / 2; ring.position.y = -0.01;
     this.group.add(ring);

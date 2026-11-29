@@ -6,8 +6,30 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildAvatar, nameTag, animateAvatar, playEmote, randomAvatar, normalizeAvatar, SCHEMA } from './avatar.js';
 import { Stage } from './stage.js';
 import { Music, makeShow, GENRES } from './show.js';
-import { SyncedPlaylist } from './playlist.js';
+import { SyncedPlaylist, HostedPlaylist, hostedTracks } from './playlist.js';
 import { initEmotes, animFor } from './emotes.js';
+import { setTextureQuality } from './textures.js';
+import { LightDirector } from './director.js';
+
+/** A dark concert "room" with coloured stage glow and white rig lights, pre-filtered for PBR reflections. */
+function concertEnvironment(renderer) {
+  const env = new THREE.Scene();
+  env.background = new THREE.Color('#05030a');
+  const panel = (color, w, h, pos, look, k = 1) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(...pos); m.lookAt(...look); env.add(m);
+  };
+  panel('#ff3df2', 30, 12, [0, 6, -20], [0, 0, 0], 2.5);   // LED wall glow
+  panel('#00e5ff', 12, 4, [-18, 10, -12], [0, 0, 0], 2);
+  panel('#00e5ff', 12, 4, [18, 10, -12], [0, 0, 0], 2);
+  panel('#ffffff', 40, 3, [0, 22, 0], [0, 0, 0], 3);       // rig lights overhead
+  panel('#ffd2a0', 20, 6, [0, 8, 24], [0, 0, 0], 0.8);     // front-of-house
+  panel('#2a1f55', 80, 20, [0, -6, 0], [0, 10, 0], 1);      // floor bounce
+  const pm = new THREE.PMREMGenerator(renderer);
+  const rt = pm.fromScene(env, 0.04);
+  pm.dispose();
+  return rt.texture;
+}
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -23,7 +45,7 @@ const store = {
 const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches);
 const isMobile = isTouch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 if (isTouch) document.body.classList.add('touch');
-const quality = { ratio: Math.min(devicePixelRatio, isMobile ? 1.25 : 1.75), min: isMobile ? 0.6 : 0.85, bloom: true };
+const quality = { ratio: Math.min(devicePixelRatio, isMobile ? 1.5 : 2), min: isMobile ? 0.6 : 0.85, bloom: true, samples: isMobile ? 2 : 4 };
 
 // ---------------------------------------------------------------------------
 // Networking + clock sync
@@ -60,12 +82,16 @@ const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
 renderer.setPixelRatio(quality.ratio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+setTextureQuality({ size: isMobile ? 256 : 512, anisotropy: Math.min(isMobile ? 4 : 16, renderer.capabilities.getMaxAnisotropy()) });
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 camera.position.set(0, 8, 40);
+scene.environment = concertEnvironment(renderer); // reflections on metal, gloss and leather
 const stage = new Stage(scene, { npcs: isMobile ? 10 : 24, mobile: isMobile });
 
-const composer = new EffectComposer(renderer);
+// MSAA render target: post-processing bypasses the canvas' own anti-aliasing
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: quality.samples }));
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.45, 0.35);
 composer.addPass(bloom);
@@ -98,6 +124,8 @@ function adaptQuality(now) {
 let genre = GENRES[store.get('pulseverse.genre')] ? store.get('pulseverse.genre') : 'playlist';
 let show = makeShow(genre);
 const music = new Music(showTime, genre);
+const director = new LightDirector();
+music.onNote = (type, delay) => director.noteEvent(type, delay);
 
 for (const [id, g] of Object.entries(GENRES)) {
   const b = el('button', { type: 'button' }, el('b', { textContent: g.emoji }), el('span', { textContent: g.label }), el('small', { textContent: g.playlist ? g.tagline : `${g.bpm} BPM` }));
@@ -107,6 +135,10 @@ for (const [id, g] of Object.entries(GENRES)) {
 }
 const markVibe = () => [...$('vibes').children].forEach(b => b.classList.toggle('on', b.dataset.v === genre));
 markVibe();
+// "Your music" only appears when tracks are listed in /music/tracks.json
+const myMusicBtn = $('vibes').querySelector('[data-v=mymusic]');
+myMusicBtn.hidden = true;
+hostedTracks().then(t => { myMusicBtn.hidden = !t.length; if (!t.length && genre === 'mymusic') myMusicBtn.nextElementSibling?.click(); });
 
 let look = normalizeAvatar(store.get('pulseverse.avatar2') || randomAvatar());
 const previewCanvas = $('preview');
@@ -325,19 +357,22 @@ let playlist = null;
 const serverNow = () => Date.now() + clock.offset;
 function useSynth(on) {
   synthOn = on;
-  if (on) { music.setGenre(GENRES[genre].playlist ? 'edm' : genre); music.start(); }
+  if (on) { music.setGenre(GENRES[genre].playlist ? 'edm' : genre); music.start(); director.setAnalyser(music.analyser); }
+  else director.setAnalyser(null); // YouTube audio can't be read: lights follow the beat grid
   applyMute();
 }
 function startAudio(m) {
   if (!GENRES[genre].playlist) { useSynth(true); return; }
+  if (GENRES[genre].hosted) { startHosted(m); return; }
   showTile(true); $('tap-btn').hidden = false;
   playlist = new SyncedPlaylist($('yt-mount'), {
-    serverNow, send,
+    serverNow, send, canStart: () => screenVisible,
+    onPlaying: on => stage.setVideoActive(on),
     onTrack: showCredit,
     onNeedTap: need => { $('np-tap').hidden = !need; },
     onStatus: text => {
       if (!playlist?.failed) return;
-      showTile(false); $('np-show').hidden = true; $('tap-btn').hidden = true;
+      showTile(false); $('tap-btn').hidden = true; stage.setVideoActive(false);
       stage.nowPlaying = '';
       toast(text, 6000);
       useSynth(true);
@@ -347,14 +382,38 @@ function startAudio(m) {
   if (m.playlist) playlist.setTrack(m.playlist);
 }
 handlers['pl-track'] = m => playlist?.setTrack(m);
-$('np-tap').onclick = () => playlist?.tapToPlay();
+
+// Hosted tracks: real audio we can analyse -> live onsets + offline beat grid / phrase map.
+function startHosted(m) {
+  playlist = new HostedPlaylist({
+    serverNow, send,
+    audioCtx: () => { music.unlock(); return music.ctx; },
+    onTrack: showCredit,
+    onNeedTap: need => { $('np-tap').hidden = !need; },
+    onStatus: text => { if (playlist?.failed) { toast(text, 5000); useSynth(true); } },
+    onAnalysis: (id, a) => {
+      if (id !== currentCredit?.videoId) return;
+      beatGrid = { bpm: a.bpm, offset: a.offset, synced: true };
+      director.setStructure(a, () => playlist?.position());
+    },
+  });
+  playlist.init().then(() => { if (!playlist.failed) director.setAnalyser(playlist.analyser); });
+  if (m.playlist) playlist.setTrack(m.playlist);
+}
+$('np-tap').onclick = () => {
+  playlist?.tapToPlay();
+  // Some browsers (iOS Safari) only start a video from a tap inside the player itself:
+  // let the big screen take taps for a few seconds.
+  tile.classList.add('tappable'); setTimeout(() => tile.classList.remove('tappable'), 8000);
+};
 
 // Credits are shown only inside the stadium (LED wall + ribbon board).
 function showCredit(c) {
-  stage.nowPlaying = `${c.song} — ${c.artist}${c.channel ? ` · Music provided by ${c.channel}` : ''}`;
+  stage.nowPlaying = `${c.song} — ${c.artist}${c.channel ? (playlist instanceof HostedPlaylist ? ` · ${c.channel}` : ` · Music provided by ${c.channel}`) : ''}`;
   currentCredit = c;
   beatGrid = DEFAULT_GRID; $('tap-btn').classList.remove('synced');
-  send({ t: 'beat-get', videoId: c.videoId });
+  if (!(playlist instanceof HostedPlaylist)) send({ t: 'beat-get', videoId: c.videoId });
+  else director.setStructure(null);
 }
 let currentCredit = null;
 
@@ -426,37 +485,42 @@ function finishTaps() {
   send({ t: 'beat-tap', videoId: currentCredit?.videoId, ...grid });
 }
 
-// Compact, draggable YouTube tile. YouTube's terms require the player to stay
-// visible (>= 200x200), so closing it switches this listener to the synth set.
+// YouTube video mapped onto the stadium's centre screen. The player element is
+// 640x360 (above YouTube's minimum size); a CSS perspective transform places it on
+// the screen's projected corners every frame. Playback only *starts* while the
+// screen is at least half on-screen, per YouTube's autoplay rule.
 const tile = $('np');
+const VW = 640, VH = 360;
+let screenVisible = false;
 function showTile(on) { tile.hidden = !on; }
-function placeTile(pos) {
-  const pad = 10, w = tile.offsetWidth || 200, h = tile.offsetHeight || 222;
-  const x = Math.min(Math.max(pad, pos.x), innerWidth - w - pad), y = Math.min(Math.max(56, pos.y), innerHeight - h - pad);
-  tile.style.left = x + 'px'; tile.style.top = y + 'px';
+/** CSS matrix3d mapping the w x h element rectangle onto quad p = [TL, TR, BR, BL] (Heckbert's square-to-quad). */
+function quadMatrix(w, h, p) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = p;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const g = (dx3 * dy2 - dx2 * dy3) / den, hh = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3;
+  return `matrix3d(${[a / w, d / w, 0, g / w, b / h, e / h, 0, hh / h, 0, 0, 1, 0, x0, y0, 0, 1].map(v => +v.toFixed(6)).join(',')})`;
 }
-function snapTile() {
-  const r = tile.getBoundingClientRect(), pad = 10;
-  const x = r.left + r.width / 2 < innerWidth / 2 ? pad : innerWidth - r.width - pad;
-  const y = r.top + r.height / 2 < innerHeight / 2 ? 58 : innerHeight - r.height - (isTouch ? 150 : 80);
-  placeTile({ x, y }); store.set('pulseverse.tile', { x, y });
+const _v = new THREE.Vector3();
+function placeVideo() {
+  if (tile.hidden) { screenVisible = false; return; }
+  const pts = [];
+  for (const c of stage.videoCorners()) {
+    _v.copy(c).applyMatrix4(camera.matrixWorldInverse);
+    if (_v.z > -0.5) { tile.style.visibility = 'hidden'; screenVisible = false; return; } // behind the camera
+    _v.copy(c).project(camera);
+    pts.push([(_v.x + 1) / 2 * innerWidth, (1 - _v.y) / 2 * innerHeight]);
+  }
+  // how much of the screen is inside the viewport (bounding-box estimate)
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
+  const iw = Math.max(0, Math.min(innerWidth, Math.max(...xs)) - Math.max(0, Math.min(...xs)));
+  const ih = Math.max(0, Math.min(innerHeight, Math.max(...ys)) - Math.max(0, Math.min(...ys)));
+  screenVisible = bw * bh > 0 && (iw * ih) / (bw * bh) >= 0.5;
+  tile.style.visibility = iw * ih > 0 ? 'visible' : 'hidden';
+  tile.style.transform = quadMatrix(VW, VH, pts);
 }
-let tileDrag = null;
-const grip = tile.querySelector('.np-bar');
-grip.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const r = tile.getBoundingClientRect(); tileDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top }; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
-grip.addEventListener('pointermove', e => { if (tileDrag?.id === e.pointerId) placeTile({ x: e.clientX - tileDrag.dx, y: e.clientY - tileDrag.dy }); });
-grip.addEventListener('pointerup', e => { if (tileDrag?.id === e.pointerId) { tileDrag = null; snapTile(); } });
-addEventListener('resize', () => { if (!tile.hidden) snapTile(); });
-requestAnimationFrame(() => placeTile(store.get('pulseverse.tile') || { x: 10, y: 58 }));
-$('np-close').onclick = () => {
-  playlist?.pause(); showTile(false); $('np-show').hidden = false; $('tap-btn').hidden = true;
-  useSynth(true);
-  toast('Video hidden. YouTube needs its player visible, so you\'re hearing the synth set. Tap 🎵 to bring the songs back.', 6500);
-};
-$('np-show').onclick = () => {
-  $('np-show').hidden = true; $('tap-btn').hidden = false; showTile(true); snapTile();
-  useSynth(false); playlist?.resume(); playlist?.tapToPlay();
-};
 
 $('fullscreen').onclick = async () => {
   try {
@@ -723,7 +787,7 @@ jumpBtn.addEventListener('pointerdown', e => { keys.add('Space'); e.preventDefau
 document.addEventListener('contextmenu', e => { if (isTouch) e.preventDefault(); });
 
 // camera: drag to look, pinch / wheel to zoom, tap a fan to open their card
-let camYaw = 0, camPitch = 0.28, camDist = isMobile ? 10 : 9;
+let camYaw = 0, camPitch = 0.22, camDist = isMobile ? 10 : 9;
 const pointers = new Map();
 let pinchStart = 0, tap = null;
 canvas.addEventListener('pointerdown', e => {
@@ -794,7 +858,8 @@ function frame(now) {
   }
   const energy = music.energy() || st.section.energy * (0.45 + Math.pow(1 - (st.beat % 1), 3) * 0.4);
 
-  stage.update(dt, st, energy, t);
+  const cues = director.update(dt, st);
+  stage.update(dt, st, energy, t, cues);
   bloom.strength = 0.45 + Math.pow(1 - (st.beat % 1), 2) * 0.35 * st.section.energy;
 
   if (st.section.name !== lastSection) {
@@ -818,7 +883,7 @@ function frame(now) {
     const p = me.obj.position;
     tmp.set(p.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist, p.y + 1.5 + Math.sin(camPitch) * camDist, p.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
     camera.position.lerp(tmp, Math.min(1, dt * 6));
-    camera.lookAt(p.x, p.y + 1.6, p.z);
+    camera.lookAt(p.x, p.y + 3.4, p.z); // aim a little high so the stage screen stays in view
   } else {
     const a = t * 0.06;
     camera.position.set(Math.sin(a) * 38, 9 + Math.sin(t * 0.2) * 3, 8 + Math.cos(a) * 30);
@@ -842,6 +907,7 @@ function frame(now) {
   }
 
   if (quality.bloom) composer.render(); else renderer.render(scene, camera);
+  placeVideo();
   adaptQuality(now);
   requestAnimationFrame(frame);
 }
@@ -887,4 +953,4 @@ function updateMe(dt, st) {
 
 connect();
 requestAnimationFrame(frame);
-window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, quality, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; } };
+window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, quality, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; }, stage, director, get cues() { return stage.cues; }, playlistPos: () => playlist?.position?.() ?? null };

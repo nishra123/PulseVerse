@@ -1,3 +1,4 @@
+import { analyzeTrack } from './analyzer.js';
 // Synced YouTube playlist player (official IFrame Player API).
 // The server tells us which playlist index is playing and when it started;
 // we keep the embedded player within ~1.5 s of that shared position.
@@ -49,7 +50,7 @@ export class SyncedPlaylist {
       this.YT = YT;
       await new Promise(resolve => {
         this.player = new YT.Player(this.mount, {
-          width: 200, height: 200,
+          width: 640, height: 360,
           playerVars: { listType: 'playlist', list: PLAYLIST_ID, playsinline: 1, rel: 0, modestbranding: 1, controls: 1, origin: location.origin },
           events: {
             onReady: () => resolve(),
@@ -107,6 +108,8 @@ export class SyncedPlaylist {
     clearTimeout(this.startTimer);
     const pos = this.expectedPos();
     if (pos < 0) { this.startTimer = setTimeout(() => this.start(), -pos * 1000); return; }
+    // YouTube: no automatic playback until the player is visible and at least half on screen
+    if (this.h.canStart && !this.h.canStart() && this.loadedIndex !== t.index) { this.startTimer = setTimeout(() => this.start(), 400); return; }
     if (this.loadedIndex !== t.index) {
       this.loadedIndex = t.index;
       this.reportedDuration = false;
@@ -145,6 +148,7 @@ export class SyncedPlaylist {
 
   onState(state) {
     const YTS = this.YT?.PlayerState || { PLAYING: 1 };
+    this.h.onPlaying?.(state === YTS.PLAYING || state === 3);
     if (state === YTS.PLAYING) {
       this.h.onNeedTap?.(false);
       clearTimeout(this.tapTimer);
@@ -165,4 +169,96 @@ export class SyncedPlaylist {
     if (!this.ready) return;
     if (m) this.player.mute(); else this.player.unMute();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Hosted music (files in /public/music, listed in tracks.json). Unlike YouTube,
+// we can read this audio, so the lights get live onsets plus an offline beat
+// grid and phrase map (see analyzer.js).
+// ---------------------------------------------------------------------------
+
+const MIME = { webm: 'audio/webm; codecs=opus', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac' };
+
+export async function hostedTracks() {
+  try { const t = await (await fetch('/music/tracks.json')).json(); return Array.isArray(t) ? t.filter(x => x?.id && x.sources?.length) : []; } catch { return []; }
+}
+
+export class HostedPlaylist {
+  /** hooks: { serverNow, send, audioCtx(), onTrack(credit), onNeedTap(bool), onStatus(text), onAnalysis(id, analysis) } */
+  constructor(hooks) {
+    this.h = hooks;
+    this.ids = []; this.track = null; this.loadedIndex = -1; this.muted = false;
+    this.audio = new Audio(); this.audio.preload = 'auto'; this.audio.crossOrigin = 'anonymous';
+  }
+
+  async init() {
+    this.tracks = await hostedTracks();
+    if (!this.tracks.length) { this.failed = true; this.h.onStatus?.('No hosted tracks found.'); return; }
+    this.ids = this.tracks.map(t => t.id);
+    const ctx = this.ctx = this.h.audioCtx();
+    this.analyser = ctx.createAnalyser();
+    this.gain = ctx.createGain();
+    ctx.createMediaElementSource(this.audio).connect(this.analyser).connect(this.gain).connect(ctx.destination);
+    this.audio.addEventListener('playing', () => this.onPlaying());
+    this.audio.addEventListener('error', () => this.track && this.h.send({ t: 'pl-error', index: this.track.index }));
+    this.ready = true;
+    this.h.send({ t: 'pl-info', n: this.ids.length });
+    this.syncTimer = setInterval(() => this.correctDrift(), 4000);
+    if (this.track) this.start();
+  }
+
+  setTrack(track) { this.track = track; if (this.ready && !this.paused) this.start(); }
+  expectedPos() { return (this.h.serverNow() - this.track.startedAt) / 1000; }
+  position() { return this.ready && this.track && !this.audio.paused ? this.audio.currentTime : null; }
+  currentVideoId() { return this.track ? this.ids[this.track.index] : null; }
+
+  pickSource(info) { return info.sources.find(f => this.audio.canPlayType(MIME[f.split('.').pop()] || '') !== '') || info.sources[0]; }
+
+  start() {
+    const t = this.track, info = this.tracks[t.index];
+    if (!info) return this.h.send({ t: 'pl-error', index: t.index });
+    clearTimeout(this.startTimer);
+    const pos = this.expectedPos();
+    if (pos < 0) { this.startTimer = setTimeout(() => this.start(), -pos * 1000); return; }
+    if (this.loadedIndex === t.index) return this.correctDrift(true);
+    this.loadedIndex = t.index; this.reportedDuration = false;
+    const url = '/music/' + encodeURIComponent(this.pickSource(info));
+    this.audio.src = url;
+    this.audio.addEventListener('loadedmetadata', () => { this.audio.currentTime = Math.max(0, this.expectedPos()); this.play(); }, { once: true });
+    this.h.onTrack?.({ song: info.title, artist: info.artist, channel: info.credit || '', videoId: info.id, link: info.link });
+    this.analyze(info, url);
+  }
+
+  play() { this.ctx.resume(); this.audio.play().then(() => this.h.onNeedTap?.(false)).catch(() => this.h.onNeedTap?.(true)); }
+  tapToPlay() { if (this.ready) { this.play(); setTimeout(() => this.correctDrift(true), 400); } }
+
+  onPlaying() {
+    if (!this.reportedDuration && this.track && isFinite(this.audio.duration)) { this.reportedDuration = true; this.h.send({ t: 'pl-duration', index: this.track.index, d: this.audio.duration }); }
+  }
+
+  correctDrift(force) {
+    if (!this.ready || this.paused || !this.track || this.loadedIndex !== this.track.index) return;
+    if (this.audio.paused && !force) return;
+    const want = this.expectedPos();
+    if (isFinite(this.audio.duration) && want > this.audio.duration) return;
+    if (Math.abs(this.audio.currentTime - want) > 0.25) this.audio.currentTime = Math.max(0, want); // own files can be synced tighter than YouTube
+  }
+
+  async analyze(info, url) {
+    const key = 'pulseverse.analysis.v2.' + info.id;
+    try { const c = JSON.parse(localStorage.getItem(key)); if (c) return this.h.onAnalysis?.(info.id, c); } catch {}
+    try {
+      const buf = await this.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      const ch = [...Array(buf.numberOfChannels).keys()].map(i => buf.getChannelData(i));
+      const mono = new Float32Array(buf.length);
+      for (const c of ch) for (let i = 0; i < mono.length; i++) mono[i] += c[i] / ch.length;
+      const a = analyzeTrack(mono, buf.sampleRate);
+      try { localStorage.setItem(key, JSON.stringify(a)); } catch {}
+      this.h.onAnalysis?.(info.id, a);
+    } catch (e) { console.warn('track analysis failed', e); }
+  }
+
+  setMuted(m) { this.muted = m; if (this.gain) this.gain.gain.value = m ? 0 : 1; }
+  pause() { this.paused = true; this.audio.pause(); }
+  resume() { this.paused = false; this.loadedIndex = -1; if (this.ready && this.track) this.start(); }
 }

@@ -1,7 +1,7 @@
 // Human avatars: a jointed skeleton (hips, knees, ankles, shoulders, elbows, neck)
 // dressed with procedurally textured clothing, a painted face and hairstyles.
 import * as THREE from 'three';
-import { material, surface } from './textures.js';
+import { material, surface, getTextureQuality } from './textures.js';
 
 export const SCHEMA = await (await fetch('/js/avatar-schema.json')).json();
 
@@ -40,8 +40,8 @@ const faceCache = new Map();
 function faceTexture(o) {
   const key = [o.skin, o.eyes, o.hairColor, o.facial, o.freckles].join('|');
   if (faceCache.has(key)) return faceCache.get(key);
-  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d');
+  const W = 512, H = 256, k = getTextureQuality().size >= 512 ? 2 : 1, c = document.createElement('canvas'); c.width = W * k; c.height = H * k;
+  const g = c.getContext('2d'); g.scale(k, k); // high-DPI face on desktops
   const skinImg = surface('skin', o.skin).map.image;
   g.fillStyle = g.createPattern(skinImg, 'repeat'); g.fillRect(0, 0, W, H);
   const cx = 128, cy = 128;
@@ -201,8 +201,23 @@ export function buildAvatar(input) {
     arms.push({ shoulder, elbow, wrist, side: s });
   }
 
+  root.add(contactShadow());
   root.userData = { rig, pelvis, spine, neck, head, legs, armL: arms[0], armR: arms[1], emote: null, emoteT: 0, style: Math.floor(Math.random() * 3) };
   return root;
+}
+
+let shadowMesh = null;
+function contactShadow() {
+  if (!shadowMesh) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    const geo = new THREE.PlaneGeometry(0.9, 0.9); geo.rotateX(-Math.PI / 2);
+    shadowMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    shadowMesh.position.y = 0.015; shadowMesh.renderOrder = 1;
+  }
+  return shadowMesh.clone();
 }
 
 function buildHair(o, head, mat) {

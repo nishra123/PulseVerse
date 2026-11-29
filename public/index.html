@@ -58,7 +58,6 @@
       <div class="pill" id="countdown"></div>
       <button class="pill" id="people-btn" title="Fans here">👥 <span id="player-count">1</span><span class="wide-only">&nbsp;fans · Stage <span id="room-id">1</span></span></button>
       <button class="pill" id="social-btn" title="My socials">🔗<span class="wide-only">&nbsp;Connect</span><i class="dot" id="social-dot" hidden></i></button>
-      <button class="pill" id="np-show" title="Bring back the playlist" hidden>🎵</button>
       <button class="pill" id="tap-btn" title="Tap along to sync the lights to this song" hidden>🥁</button>
       <button class="pill" id="mute" title="Mute">🔊</button>
       <button class="pill" id="fullscreen" title="Fullscreen" hidden>⛶</button>
@@ -74,11 +73,9 @@
       <button id="tap-cancel" class="mini">Cancel</button>
     </div>
 
-    <!-- YouTube player tile (YouTube requires it to stay visible while it plays) -->
-    <div id="np" hidden>
-      <div class="np-bar"><span>⠿ YouTube</span><button id="np-close" title="Hide video (switches you to the synth set)">✕</button></div>
-      <div class="np-video"><div id="yt-mount"></div><button id="np-tap" hidden>▶ Tap to start the music</button></div>
-    </div>
+    <!-- YouTube player, mapped onto the stadium's centre screen every frame -->
+    <div id="np" hidden><div id="yt-mount"></div></div>
+    <button id="np-tap" hidden>▶ Tap to start the music</button>
 
     <div id="chat">
       <ul id="chat-log"></ul>

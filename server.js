@@ -12,7 +12,7 @@ const PORT = process.env.PORT || 3000;
 const ROOM_CAPACITY = Number(process.env.ROOM_CAPACITY || 60);
 const TICK_HZ = 15;
 const ARENA_RADIUS = 48;
-const GENRES = ['playlist', 'edm', 'synthwave', 'lofi', 'hiphop'];
+const GENRES = ['playlist', 'mymusic', 'edm', 'synthwave', 'lofi', 'hiphop'];
 
 // Every room shares one epoch. Clients turn (serverNow - SHOW_EPOCH) into a
 // song position for their vibe, so everyone hears the same beat together.
@@ -146,7 +146,7 @@ let nextPlayerId = 1;
 function findRoom(genre) {
   for (const room of rooms.values()) if (room.genre === genre && room.players.size < ROOM_CAPACITY) return room;
   const sameGenre = [...rooms.values()].filter(r => r.genre === genre).length;
-  const room = { id: nextRoomId++, genre, number: sameGenre + 1, players: new Map(), dirty: new Set(), pl: genre === 'playlist' ? newPlaylistState() : null };
+  const room = { id: nextRoomId++, genre, number: sameGenre + 1, players: new Map(), dirty: new Set(), pl: genre === 'playlist' || genre === 'mymusic' ? newPlaylistState() : null };
   rooms.set(room.id, room);
   return room;
 }

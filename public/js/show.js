@@ -60,7 +60,11 @@ const SYNTH_GENRES = {
 };
 
 // "Playlist" plays the synced YouTube playlist; visuals follow an EDM-tempo light show.
-export const GENRES = { playlist: { ...SYNTH_GENRES.edm, label: 'Playlist', emoji: '🎵', playlist: true, tagline: 'Real songs' }, ...SYNTH_GENRES };
+export const GENRES = {
+  playlist: { ...SYNTH_GENRES.edm, label: 'Playlist', emoji: '🎵', playlist: true, tagline: 'YouTube songs' },
+  mymusic: { ...SYNTH_GENRES.edm, label: 'Your music', emoji: '💿', playlist: true, hosted: true, tagline: 'Hosted tracks' },
+  ...SYNTH_GENRES,
+};
 
 /** Timing helpers + section lookup for one genre. */
 export function makeShow(genreId) {
@@ -107,7 +111,17 @@ export class Music {
   start() {
     this.unlock();
     if (this.master) return;
-    const ctx = this.ctx;
+    this.buildGraph(this.ctx);
+    this.anchor();
+    this.nextStep = null;
+    this.timer = setInterval(() => this.tick(), 25);
+    // phones suspend audio when backgrounded; resume when the tab comes back
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.ctx.resume(); this.anchor(); this.nextStep = null; } });
+  }
+
+  /** Mixer, reverb and analyser. Also used with an OfflineAudioContext to render tracks. */
+  buildGraph(ctx) {
+    this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
     this.filter = ctx.createBiquadFilter();
@@ -119,23 +133,24 @@ export class Music {
     this.analyser.fftSize = 256;
     this.freq = new Uint8Array(this.analyser.frequencyBinCount);
     this.filter.connect(comp).connect(this.master).connect(this.analyser).connect(ctx.destination);
-
     this.verb = ctx.createConvolver();
     const len = ctx.sampleRate * 2.2, ir = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
     this.verb.buffer = ir;
     this.verbSend = ctx.createGain(); this.verbSend.gain.value = 0.35;
     this.verbSend.connect(this.verb).connect(this.filter);
-
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const nd = this.noise.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  }
 
-    this.anchor();
-    this.nextStep = null;
-    this.timer = setInterval(() => this.tick(), 25);
-    // phones suspend audio when backgrounded; resume when the tab comes back
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.ctx.resume(); this.anchor(); this.nextStep = null; } });
+  /** Render bars [fromBar, toBar) of this genre's set into an AudioBuffer (for demo tracks / tests). */
+  async renderOffline(fromBar, toBar, sampleRate = 44100) {
+    const steps = (toBar - fromBar) * 16, dur = steps * this.show.STEP + 2.5;
+    const off = new OfflineAudioContext(2, Math.ceil(dur * sampleRate), sampleRate);
+    this.buildGraph(off);
+    for (let i = 0; i < steps; i++) this.playStep(fromBar * 16 + i, i * this.show.STEP + 0.05);
+    return off.startRendering();
   }
 
   anchor() { this.offset = this.clock() - this.ctx.currentTime; }
@@ -179,12 +194,14 @@ export class Music {
 
     if (s === 0 && bar === sec.from) this.filter.frequency.setTargetAtTime(Math.min(g.tone, sec.filter || 20000), when, 0.3);
 
-    if (has('k') && g.kick.includes(s)) this.kick(when, bar === sec.from && s === 0 && sec.drop ? 1.6 : 1);
-    if (has('c') && g.clap.includes(s)) this.clap(when, g.bpm < 100 ? 0.6 : 0.5);
+    // exact light cues: tell the LightDirector when each hit reaches the speakers
+    const cue = type => this.onNote?.(type, when - this.ctx.currentTime + (this.ctx.outputLatency || this.ctx.baseLatency || 0));
+    if (has('k') && g.kick.includes(s)) { this.kick(when, bar === sec.from && s === 0 && sec.drop ? 1.6 : 1); cue('kick'); }
+    if (has('c') && g.clap.includes(s)) { this.clap(when, g.bpm < 100 ? 0.6 : 0.5); cue('snare'); }
     if (has('h')) {
-      if (g.hats === 'offbeat' && s % 4 === 2) this.hat(when, 0.25);
-      else if (g.hats === 'eighths' && s % 2 === 0) this.hat(when, s % 4 ? 0.2 : 0.1);
-      else if (g.hats === 'sixteenths') this.hat(when, s % 4 === 2 ? 0.2 : 0.07);
+      if (g.hats === 'offbeat' && s % 4 === 2) { this.hat(when, 0.25); cue('hat'); }
+      else if (g.hats === 'eighths' && s % 2 === 0) { this.hat(when, s % 4 ? 0.2 : 0.1); if (s % 4) cue('hat'); }
+      else if (g.hats === 'sixteenths') { this.hat(when, s % 4 === 2 ? 0.2 : 0.07); if (s % 4 === 2) cue('hat'); }
       if (g.hats === 'offbeat' && sec.energy >= 1 && s % 2 === 1) this.hat(when, 0.08);
     }
     if (has('b') && g.bassSteps.includes(s)) this.bass(midi(g.roots[ci]), when, STEP * g.bassLen);

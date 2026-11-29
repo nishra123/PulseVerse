@@ -20,6 +20,38 @@
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
 
+## What's new in v0.5
+
+### 📺 YouTube video on the stadium screen (no more pop-up)
+The video plays **on the centre LED screen above the DJ**: a CSS perspective transform (a homography computed from the screen's projected 3D corners) maps the YouTube player onto the screen every frame, so it moves with the camera. The player element stays 640×360 (above YouTube's minimum size), and playback only **starts** while the screen is at least half on screen, per YouTube's autoplay rule. Turn away and it simply goes out of view, like scrolling past a video.
+
+> **Why not download the songs?** YouTube's terms forbid downloading videos, and NCS's own policy (as quoted by developers) treats use in games/apps as commercial use that needs a signed licence. PulseVerse therefore plays YouTube songs through YouTube's player only. To use real audio files, add properly licensed tracks to **Your music** (below).
+
+### 💿 "Your music" mode: licensed audio files with full analysis
+Drop audio files into `public/music/` and list them in `public/music/tracks.json`:
+```json
+[{ "id": "my-track", "title": "Song", "artist": "Artist", "sources": ["song.mp3"], "credit": "CC BY 4.0, https://…", "link": "https://…" }]
+```
+Use music you have the rights to, e.g. Creative Commons tracks (credit them as their licence requires), your own productions, or tracks you have licensed. A generated demo track (`NOVA – Pulse Set`) is included.
+Everyone in a room hears the same file at the same position (synced to ±0.25 s), and the credit scrolls on the LED wall and ribbon board.
+
+### 💡 Light director: lights driven by the music itself
+Built on standard music-analysis techniques (spectral-flux onset detection with adaptive thresholds, autocorrelation tempo, beat-grid phrase/drop detection; similar in spirit to the beat grids and phrase detection of DJ lighting tools like SoundSwitch):
+
+| Source | How cues are made | Accuracy |
+|---|---|---|
+| Synth vibes | The synth reports every kick, clap and hat as it schedules it (latency-compensated) | sample-exact |
+| Your music | Offline analysis per track (cached): tempo, beat phase, kick/snare/hat onsets snapped to the beat grid, loudness curve, drops and build-ups. Cues fire by song position, independent of frame rate | demo track: 128 BPM exact, beat ±8 ms, drop found at the exact bar, 87.5% of kicks found with 9 false alarms |
+| YouTube songs | Browsers can't read the audio, so lights follow the beat grid (tap 🥁 once per song) | as tapped |
+| Anything else | Live spectral flux per band from the Web Audio analyser | frame-rate dependent |
+
+Cues drive the fixtures: kick → blinders, subs, LED flashes, crowd jumps; snare/clap → laser flashes + strobes in drops (kept under 3 per second); hats → shimmer; level → overall intensity; **drop** → fireworks, blinders on every beat, moving heads converge on the DJ; **build-up** → rising energy.
+
+### 🏟️ HD stage and a human DJ
+- Solid stage: LED video fascia on the deck front, subwoofer row, glossy floor, steel lattice truss roof on four towers, hanging line-array PA, moving-head fixtures with soft volumetric beams, blinders, stage haze, and a backstage wall that closes the stadium bowl.
+- **NOVA is now human**: a scaled-up avatar (headphones, leather jacket, chain, LED bands) at a booth with two decks, a mixer and a laptop. He works the decks, cues in his headphones, fist-pumps and throws his hands up on drops.
+- Rendering: 4× MSAA through the post-processing chain (2× on phones), concert-lit environment reflections on metal/gloss/leather, 512 px textures with 16× anisotropic filtering on desktop, double-resolution faces, LED pixel-grid screens, contact shadows under every avatar, and a front-of-house key light.
+
 ## What's new in v0.4
 
 ### 💡 Light show locked to the beat

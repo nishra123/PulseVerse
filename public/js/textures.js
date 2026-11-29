@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 
 const cache = new Map();
+let QUALITY = { size: 256, anisotropy: 4 };
 let seed = 1;
 const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
@@ -50,7 +51,7 @@ function toTexture(c, repeat = 1, srgb = true) {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
-  t.anisotropy = 4;
+  t.anisotropy = QUALITY.anisotropy;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -185,8 +186,23 @@ export function surface(kind, color, size = 256) {
   return out;
 }
 
+/** Set once at startup: bigger textures + max anisotropy on desktops, lighter on phones. */
+export function setTextureQuality(q) { QUALITY = { ...QUALITY, ...q }; }
+export const getTextureQuality = () => QUALITY;
+
+/**
+ * A MeshStandardMaterial for a texture kind. Pass { repeat } to get a private
+ * copy of the (cached) textures with its own tiling, so other materials aren't affected.
+ */
 export function material(kind, color, extra = {}) {
-  const { size = 256, ...props } = extra;
+  const { size = QUALITY.size, repeat, ...props } = extra;
   const s = surface(kind, color, size);
-  return new THREE.MeshStandardMaterial({ map: s.map, normalMap: s.normalMap, roughness: s.roughness, metalness: s.metalness, ...props });
+  let map = s.map, normalMap = s.normalMap;
+  if (repeat) {
+    const [rx, ry] = Array.isArray(repeat) ? repeat : [repeat, repeat];
+    map = map.clone(); normalMap = normalMap.clone();
+    map.repeat.set(rx, ry); normalMap.repeat.set(rx, ry);
+    map.needsUpdate = normalMap.needsUpdate = true;
+  }
+  return new THREE.MeshStandardMaterial({ map, normalMap, roughness: s.roughness, metalness: s.metalness, ...props });
 }
