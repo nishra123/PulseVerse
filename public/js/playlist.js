@@ -84,8 +84,20 @@ export class SyncedPlaylist {
   /** Called from the server's pl-track message (and from welcome). */
   setTrack(track) {
     this.track = track;
-    if (this.ready && this.ids.length) this.start();
+    if (this.ready && this.ids.length && !this.paused) this.start();
   }
+
+  /** Video hidden by the user: stop YouTube (no audio-only playback allowed). */
+  pause() { this.paused = true; clearTimeout(this.startTimer); if (this.ready) this.player.pauseVideo(); }
+  resume() { this.paused = false; this.loadedIndex = -1; if (this.ready && this.track && this.ids.length) this.start(); }
+
+  /** Position (s) the listener is actually hearing, for the beat grid. */
+  position() {
+    if (!this.ready || this.paused || !this.track) return null;
+    if (this.player.getPlayerState?.() === 1) return this.player.getCurrentTime();
+    return null;
+  }
+  currentVideoId() { return this.track ? this.ids[this.track.index] : null; }
 
   expectedPos() { return (this.h.serverNow() - this.track.startedAt) / 1000; }
 
@@ -121,7 +133,7 @@ export class SyncedPlaylist {
   }
 
   correctDrift(force) {
-    if (!this.ready || !this.track || this.loadedIndex !== this.track.index) return;
+    if (!this.ready || this.paused || !this.track || this.loadedIndex !== this.track.index) return;
     const st = this.player.getPlayerState?.();
     if (st !== 1 && !force) return;
     const want = this.expectedPos();

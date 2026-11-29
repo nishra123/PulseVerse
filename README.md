@@ -10,15 +10,38 @@
 |---|---|
 | ![Stadium](docs/stadium.png) | ![Avatars](docs/avatars.png) |
 
-| Phone controls | Consent-based connect |
-|---|---|
-| <img src="docs/mobile.png" width="280"> | <img src="docs/connect-request.png" width="280"> |
+| Phone controls | Consent-based connect | Emoji picker |
+|---|---|---|
+| <img src="docs/mobile.png" width="240"> | <img src="docs/connect-request.png" width="240"> | <img src="docs/emoji-picker.png" width="240"> |
 
 ## Play online
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nishra123/PulseVerse)
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
+
+## What's new in v0.4
+
+### 💡 Light show locked to the beat
+- **Moving-head spotlights** jump to a new position on every beat (chosen the same way on every screen) and converge on the DJ on off-beats during drops.
+- **Lasers** change formation every bar: fan → sweep → scissor → tilt-on-the-beat.
+- **Blinders** (warm lamp rows on the front truss) fire on each downbeat, and on every beat for the first 2 bars of a drop.
+- LED wall and stadium ribbon flash on the kick; colours swap every 4 bars; crowd jumps on the beat.
+- Flashing stays under 3 per second (the WCAG safety limit), and is softened when the device has *Reduce motion* turned on.
+
+### 🥁 Tap-to-sync for YouTube songs
+Browsers can't read audio from inside a YouTube player, so automatic beat detection isn't possible for the playlist. Instead, any fan taps 🥁 and taps along with the song (16 taps, about 8 s). The app fits a tempo and beat phase (snapped to whole-number BPM so it doesn't drift over the song), shares it with the room, and the server saves it per song in `data/beats.json`. In simulation: 98.6% of tap sessions give the exact tempo, with the beat within ~13 ms for the whole song. Uneven taps are rejected. Synth vibes are always beat-exact.
+> On Render's free plan the disk is reset on each deploy, so saved beat grids are lost then. A small database (or committing `data/beats.json`) keeps them.
+
+### 📺 Compact YouTube tile
+The "Now playing" card is gone. Credits now scroll **only inside the stadium** (stage LED wall + ribbon board). The video is a 200×200 tile you can drag to any corner. YouTube's terms require it to stay visible, so ✕ hides it and switches you to the synth set; 🎵 brings the songs back.
+
+### 😀 WhatsApp-style emoji
+- Quick bar shows your **6 most recent** emoji (newest first). Keys 1–6 on desktop, **E** opens everything.
+- Full picker: Recent, Smileys & People, Animals & Nature, Food & Drink, Activity, Travel & Places, Objects, Symbols, Flags (~1,870 emoji, Unicode 15, from `unicode-emoji-json`, MIT), with search.
+- The emoji pops above your head and your avatar acts it out: 😂 laughs, 👏 claps, 😱 hands-on-head, 😢 slumps, 🤦 facepalms, 👍 thumbs-up, ❤️/😍 heart hands, 💃 dances, 🙌🔥 cheers, 👋 waves…
+- **Multi-touch:** emoji buttons react on touch-down, so you can tap them with a second finger while steering with the joystick.
+- Server only accepts real emoji, max 5 per second per fan.
 
 ## What's new in v0.3
 

@@ -53,27 +53,31 @@
     <div class="top-bar">
       <div class="now-playing">
         <div class="eq"><i></i><i></i><i></i><i></i></div>
-        <div><strong id="vibe-name">EDM</strong> · <span id="section-name">Intro</span></div>
+        <div><strong id="vibe-name">EDM</strong><span class="sep"> · </span><span id="section-name">Intro</span></div>
       </div>
       <div class="pill" id="countdown"></div>
       <button class="pill" id="people-btn" title="Fans here">👥 <span id="player-count">1</span><span class="wide-only">&nbsp;fans · Stage <span id="room-id">1</span></span></button>
       <button class="pill" id="social-btn" title="My socials">🔗<span class="wide-only">&nbsp;Connect</span><i class="dot" id="social-dot" hidden></i></button>
+      <button class="pill" id="np-show" title="Bring back the playlist" hidden>🎵</button>
+      <button class="pill" id="tap-btn" title="Tap along to sync the lights to this song" hidden>🥁</button>
       <button class="pill" id="mute" title="Mute">🔊</button>
       <button class="pill" id="fullscreen" title="Fullscreen" hidden>⛶</button>
     </div>
 
     <div id="toasts"></div>
 
-    <!-- Now playing (YouTube player must stay visible while it plays) -->
+    <!-- Tap-to-sync pad -->
+    <div id="tap-pad" hidden>
+      <p>🥁 Sync the lights to this song</p>
+      <small id="tap-count">Tap on every beat (16 taps, ~8 seconds)</small>
+      <button id="tap-hit">TAP</button>
+      <button id="tap-cancel" class="mini">Cancel</button>
+    </div>
+
+    <!-- YouTube player tile (YouTube requires it to stay visible while it plays) -->
     <div id="np" hidden>
+      <div class="np-bar"><span>⠿ YouTube</span><button id="np-close" title="Hide video (switches you to the synth set)">✕</button></div>
       <div class="np-video"><div id="yt-mount"></div><button id="np-tap" hidden>▶ Tap to start the music</button></div>
-      <div class="np-info">
-        <small>NOW PLAYING</small>
-        <strong id="np-song">Loading playlist…</strong>
-        <span id="np-artist"></span>
-        <small class="np-credit" id="np-credit"></small>
-        <a id="np-link" target="_blank" rel="noopener noreferrer" hidden>Watch on YouTube ↗</a>
-      </div>
     </div>
 
     <div id="chat">
@@ -82,19 +86,20 @@
     </div>
     <button id="chat-toggle" class="round-btn touch-only" title="Chat">💬</button>
 
-    <div class="emote-bar">
-      <button data-emote="dance">💃<kbd>1</kbd></button>
-      <button data-emote="wave">👋<kbd>2</kbd></button>
-      <button data-emote="cheer">🙌<kbd>3</kbd></button>
-      <button data-emote="heart">❤️<kbd>4</kbd></button>
-      <button data-emote="spin">🌀<kbd>5</kbd></button>
+    <div class="emote-bar" id="emote-bar"></div>
+
+    <!-- WhatsApp-style emoji picker -->
+    <div id="emoji-picker" hidden>
+      <div class="ep-head"><input class="ep-search" placeholder="Search emoji" autocomplete="off" enterkeyhint="search" /><button type="button" class="ep-close" title="Close">✕</button></div>
+      <div class="ep-grid"></div>
+      <div class="ep-tabs"></div>
     </div>
 
     <!-- touch controls -->
     <div id="joystick" class="touch-only"><div id="knob"></div></div>
     <button id="jump-btn" class="round-btn touch-only">⤒</button>
 
-    <div class="help">WASD move · Space jump · drag to look · scroll to zoom · 1–5 emotes · click a fan to connect</div>
+    <div class="help">WASD move · Space jump · drag to look · scroll to zoom · 1–6 emoji · E all emoji · click a fan to connect</div>
     <div id="banner"></div>
 
     <!-- People panel -->

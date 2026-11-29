@@ -7,6 +7,7 @@ import { buildAvatar, nameTag, animateAvatar, playEmote, randomAvatar, normalize
 import { Stage } from './stage.js';
 import { Music, makeShow, GENRES } from './show.js';
 import { SyncedPlaylist } from './playlist.js';
+import { initEmotes, animFor } from './emotes.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -251,7 +252,7 @@ handlers.state = m => {
 };
 handlers.emote = m => {
   const o = m.id === me?.id ? null : others.get(m.id);
-  if (o) { playEmote(o.obj, m.e); popEmoji(o.obj, m.e); }
+  if (o) { playEmote(o.obj, animFor(m.e)); popEmoji(o.obj, m.e); }
 };
 handlers.chat = m => { if (!blocked.has(m.id)) addChat(m.name, m.text, m.system); };
 const updateCount = () => { $('player-count').textContent = others.size + 1; renderPeople(); };
@@ -290,43 +291,56 @@ $('chat-toggle').onclick = () => {
   if (open) chatInput.focus(); else chatInput.blur();
 };
 
-const EMOJI = { dance: '💃', wave: '👋', cheer: '🙌', heart: '❤️', spin: '🌀' };
 const floaters = [];
+const emojiTex = new Map();
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Twemoji Mozilla",sans-serif';
 function popEmoji(obj, e) {
-  const c = el('canvas', { width: 96, height: 96 });
-  const g = c.getContext('2d'); g.font = '72px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(EMOJI[e], 48, 54);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
-  s.scale.setScalar(0.8); s.position.set(0, 2.8, 0);
+  if (!emojiTex.has(e)) {
+    const c = el('canvas', { width: 128, height: 128 });
+    const g = c.getContext('2d'); g.font = `96px ${EMOJI_FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 64, 72);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    emojiTex.set(e, tex);
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: emojiTex.get(e), transparent: true, depthTest: false }));
+  s.scale.setScalar(0.9); s.position.set((Math.random() - 0.5) * 0.4, 2.6, 0);
+  s.renderOrder = 11;
   obj.add(s);
-  floaters.push({ s, obj, life: 1.6 });
+  floaters.push({ s, obj, life: 1.8 });
 }
-function emote(e) {
+function emote(emoji, anim = animFor(emoji)) {
   if (!me) return;
-  playEmote(me.obj, e); popEmoji(me.obj, e);
-  send({ t: 'emote', e });
+  playEmote(me.obj, anim); popEmoji(me.obj, emoji);
+  send({ t: 'emote', e: emoji });
 }
-document.querySelectorAll('[data-emote]').forEach(b => b.onclick = () => emote(b.dataset.emote));
+const emotes = initEmotes({ bar: $('emote-bar'), picker: $('emoji-picker'), onEmote: (e, anim) => emote(e, anim) });
 
-let muted = false;
-$('mute').onclick = () => { muted = !muted; music.unlock(); music.setMuted(muted); playlist?.setMuted(muted); $('mute').textContent = muted ? '🔇' : '🔊'; };
+let muted = false, synthOn = false;
+const applyMute = () => { music.setMuted(muted || !synthOn); playlist?.setMuted(muted); };
+$('mute').onclick = () => { muted = !muted; music.unlock(); applyMute(); $('mute').textContent = muted ? '🔇' : '🔊'; };
 
 // ---------------------------------------------------------------------------
-// Music: synced YouTube playlist (with credits) or the in-browser synth set
+// Music: synced YouTube playlist (credits scroll in the stadium) or the synth set
 // ---------------------------------------------------------------------------
 let playlist = null;
 const serverNow = () => Date.now() + clock.offset;
+function useSynth(on) {
+  synthOn = on;
+  if (on) { music.setGenre(GENRES[genre].playlist ? 'edm' : genre); music.start(); }
+  applyMute();
+}
 function startAudio(m) {
-  if (!GENRES[genre].playlist) { music.start(); return; }
-  $('np').hidden = false;
+  if (!GENRES[genre].playlist) { useSynth(true); return; }
+  showTile(true); $('tap-btn').hidden = false;
   playlist = new SyncedPlaylist($('yt-mount'), {
     serverNow, send,
     onTrack: showCredit,
     onNeedTap: need => { $('np-tap').hidden = !need; },
     onStatus: text => {
-      $('np-song').textContent = 'Synth set';
-      $('np-artist').textContent = 'NOVA';
-      $('np-credit').textContent = text;
-      if (playlist?.failed) { $('np').querySelector('.np-video').hidden = true; music.setGenre('edm'); music.start(); }
+      if (!playlist?.failed) return;
+      showTile(false); $('np-show').hidden = true; $('tap-btn').hidden = true;
+      stage.nowPlaying = '';
+      toast(text, 6000);
+      useSynth(true);
     },
   });
   playlist.init();
@@ -335,15 +349,115 @@ function startAudio(m) {
 handlers['pl-track'] = m => playlist?.setTrack(m);
 $('np-tap').onclick = () => playlist?.tapToPlay();
 
+// Credits are shown only inside the stadium (LED wall + ribbon board).
 function showCredit(c) {
-  $('np-song').textContent = c.song;
-  $('np-artist').textContent = c.artist;
-  $('np-credit').textContent = c.channel ? `Music provided by ${c.channel}` : '';
-  const link = $('np-link');
-  if (/^[\w-]{11}$/.test(c.videoId || '')) { link.href = `https://www.youtube.com/watch?v=${c.videoId}`; link.hidden = false; } else link.hidden = true;
-  stage.nowPlaying = `${c.song} — ${c.artist}`;
-  toast(`🎵 Now playing: ${c.song} — ${c.artist}`, 5000);
+  stage.nowPlaying = `${c.song} — ${c.artist}${c.channel ? ` · Music provided by ${c.channel}` : ''}`;
+  currentCredit = c;
+  beatGrid = DEFAULT_GRID; $('tap-btn').classList.remove('synced');
+  send({ t: 'beat-get', videoId: c.videoId });
 }
+let currentCredit = null;
+
+// ---------------------------------------------------------------------------
+// Beat grid for YouTube songs. Browsers can't read audio from the YouTube
+// player, so fans tap along once; the tempo + phase is saved for everyone.
+// ---------------------------------------------------------------------------
+const DEFAULT_GRID = { bpm: 128, offset: 0, synced: false };
+let beatGrid = DEFAULT_GRID;
+handlers['beat-grid'] = m => {
+  if (m.videoId !== currentCredit?.videoId) return;
+  beatGrid = { bpm: m.bpm, offset: m.offset, synced: true };
+  $('tap-btn').classList.add('synced'); $('tap-btn').title = `Lights synced${m.by ? ' by ' + m.by : ''} · tap to re-sync`;
+  if (m.fresh) toast(`🥁 Lights synced to this song${m.by ? ' by ' + m.by : ''}`, 3500);
+};
+handlers['beat-none'] = m => { if (m.videoId === currentCredit?.videoId) { beatGrid = DEFAULT_GRID; $('tap-btn').classList.remove('synced'); $('tap-btn').title = 'Tap along to sync the lights to this song'; } };
+
+/** Least-squares fit of tap times to a beat grid. Returns null if the taps are too uneven. */
+export function fitBeats(times) {
+  if (times.length < 16) return null;
+  const iv = times.slice(1).map((x, i) => x - times[i]).sort((a, b) => a - b);
+  const med = iv[Math.floor(iv.length / 2)];
+  if (!(med > 0.25 && med < 1.5)) return null;
+  const k = times.map(x => Math.round((x - times[0]) / med));
+  const n = times.length, mk = k.reduce((a, b) => a + b) / n, mt = times.reduce((a, b) => a + b) / n;
+  let sxy = 0, sxx = 0;
+  for (let i = 0; i < n; i++) { sxy += (k[i] - mk) * (times[i] - mt); sxx += (k[i] - mk) ** 2; }
+  let P = sxy / sxx; const c = mt - P * mk;
+  const rms = Math.sqrt(times.reduce((a, x, i) => a + (x - (c + P * k[i])) ** 2, 0) / n);
+  if (rms > 0.04 || rms / P > 0.08) return null;
+  let bpm = 60 / P;
+  while (bpm < 80) bpm *= 2;
+  while (bpm > 180) bpm /= 2;
+  // Dance tracks use whole-number tempos; snapping avoids drift over a 3-4 minute song.
+  if (Math.abs(bpm - Math.round(bpm)) < 0.75) bpm = Math.round(bpm);
+  P = 60 / bpm;
+  // re-anchor the phase on the taps with the exact period
+  const kk = times.map(x => Math.round((x - times[0]) / P));
+  const phase = Math.atan2(...['sin', 'cos'].map(f => times.reduce((a, x, i) => a + Math[f](2 * Math.PI * (x - kk[i] * P) / P), 0)));
+  const offset = (((phase / (2 * Math.PI)) * P) % P + P) % P;
+  return { bpm, offset: +offset.toFixed(3) };
+}
+
+const tapPad = $('tap-pad');
+let taps = [], tapIdle;
+$('tap-btn').onclick = () => {
+  if (!playlist || playlist.paused || playlist.position() === null) { toast('Start the song first, then tap along.'); return; }
+  taps = []; $('tap-count').textContent = 'Tap on every beat (16 taps, ~8 seconds)'; tapPad.hidden = false;
+};
+$('tap-cancel').onclick = () => { tapPad.hidden = true; };
+$('tap-hit').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const pos = playlist?.position();
+  if (pos == null) return;
+  taps.push(pos);
+  $('tap-hit').animate([{ transform: 'scale(0.9)' }, { transform: 'scale(1)' }], { duration: 120 });
+  $('tap-count').textContent = taps.length < 16 ? `${taps.length} / 16 — keep going` : `${taps.length} taps — stop to finish`;
+  clearTimeout(tapIdle);
+  if (taps.length >= 32) return finishTaps();
+  tapIdle = setTimeout(finishTaps, 1600);
+});
+function finishTaps() {
+  clearTimeout(tapIdle);
+  if (taps.length < 16) { tapPad.hidden = true; toast('Need at least 16 taps to sync the lights.'); return; }
+  tapPad.hidden = true;
+  const grid = fitBeats(taps);
+  if (!grid) { toast('Taps were a bit uneven, so the lights weren\'t changed. Try again!'); return; }
+  beatGrid = { ...grid, synced: true };
+  send({ t: 'beat-tap', videoId: currentCredit?.videoId, ...grid });
+}
+
+// Compact, draggable YouTube tile. YouTube's terms require the player to stay
+// visible (>= 200x200), so closing it switches this listener to the synth set.
+const tile = $('np');
+function showTile(on) { tile.hidden = !on; }
+function placeTile(pos) {
+  const pad = 10, w = tile.offsetWidth || 200, h = tile.offsetHeight || 222;
+  const x = Math.min(Math.max(pad, pos.x), innerWidth - w - pad), y = Math.min(Math.max(56, pos.y), innerHeight - h - pad);
+  tile.style.left = x + 'px'; tile.style.top = y + 'px';
+}
+function snapTile() {
+  const r = tile.getBoundingClientRect(), pad = 10;
+  const x = r.left + r.width / 2 < innerWidth / 2 ? pad : innerWidth - r.width - pad;
+  const y = r.top + r.height / 2 < innerHeight / 2 ? 58 : innerHeight - r.height - (isTouch ? 150 : 80);
+  placeTile({ x, y }); store.set('pulseverse.tile', { x, y });
+}
+let tileDrag = null;
+const grip = tile.querySelector('.np-bar');
+grip.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; const r = tile.getBoundingClientRect(); tileDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top }; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
+grip.addEventListener('pointermove', e => { if (tileDrag?.id === e.pointerId) placeTile({ x: e.clientX - tileDrag.dx, y: e.clientY - tileDrag.dy }); });
+grip.addEventListener('pointerup', e => { if (tileDrag?.id === e.pointerId) { tileDrag = null; snapTile(); } });
+addEventListener('resize', () => { if (!tile.hidden) snapTile(); });
+requestAnimationFrame(() => placeTile(store.get('pulseverse.tile') || { x: 10, y: 58 }));
+$('np-close').onclick = () => {
+  playlist?.pause(); showTile(false); $('np-show').hidden = false; $('tap-btn').hidden = true;
+  useSynth(true);
+  toast('Video hidden. YouTube needs its player visible, so you\'re hearing the synth set. Tap 🎵 to bring the songs back.', 6500);
+};
+$('np-show').onclick = () => {
+  $('np-show').hidden = true; $('tap-btn').hidden = false; showTile(true); snapTile();
+  useSynth(false); playlist?.resume(); playlist?.tapToPlay();
+};
+
 $('fullscreen').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -472,7 +586,7 @@ function openPlayerCard(id) {
     );
     const row = el('div', { className: 'row' });
     if (o.social && !isBlocked) row.append(el('button', { className: 'btn go', textContent: 'Request to connect', onclick: () => { close(); requestConnect(id); } }));
-    row.append(el('button', { className: 'btn', textContent: '👋 Wave', onclick: () => { close(); emote('wave'); } }));
+    row.append(el('button', { className: 'btn', textContent: '👋 Wave', onclick: () => { close(); emote('👋'); } }));
     card.append(row);
     card.append(el('div', { className: 'row' },
       el('button', { className: 'btn', textContent: isBlocked ? 'Unblock' : '🚫 Block', onclick: () => {
@@ -579,8 +693,9 @@ const typing = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagN
 addEventListener('keydown', e => {
   if (!me || typing() || !$('modal').hidden) return;
   if (e.key === 'Enter') { chatInput.focus(); e.preventDefault(); return; }
-  const n = '12345'.indexOf(e.key);
-  if (n >= 0) emote(Object.keys(EMOJI)[n]);
+  const n = '123456'.indexOf(e.key);
+  if (n >= 0 && e.key) emotes.quick(n);
+  if (e.key === 'e' || e.key === 'E') emotes.toggle();
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
 });
@@ -671,7 +786,12 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const t = showTime();
-  const st = show.state(t);
+  let st = show.state(t);
+  // Playlist songs: drive the lights from the song's own beat grid (tempo + first-beat offset)
+  if (playlist && !playlist.paused && !playlist.failed) {
+    const pos = playlist.position() ?? (playlist.track ? playlist.expectedPos() : null);
+    if (pos !== null) { const g = beatGrid; const beat = (pos - g.offset) * g.bpm / 60; st = { ...st, beat: Math.max(0, beat), bar: Math.floor(beat / 4) + st.section.from }; }
+  }
   const energy = music.energy() || st.section.energy * (0.45 + Math.pow(1 - (st.beat % 1), 3) * 0.4);
 
   stage.update(dt, st, energy, t);
@@ -767,4 +887,4 @@ function updateMe(dt, st) {
 
 connect();
 requestAnimationFrame(frame);
-window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social }; }, quality };
+window.__pulse = { showTime, clock, get show() { return show; }, get me() { return me && { x: me.obj.position.x, z: me.obj.position.z, social: me.social, emote: me.obj.userData.emote }; }, quality, get floaters() { return floaters.length; }, get beatGrid() { return beatGrid; }, fitBeats, get nowPlaying() { return stage.nowPlaying; } };

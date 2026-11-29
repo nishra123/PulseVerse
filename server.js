@@ -48,6 +48,10 @@ const server = http.createServer((req, res) => {
     const problem = validateName(url.searchParams.get('name') || '');
     return json(res, { ok: !problem, reason: problem });
   }
+  if (url.pathname === '/api/emoji') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400', ...SECURITY_HEADERS });
+    return res.end(EMOJI_JSON);
+  }
   if (url.pathname === '/api/stats') {
     const byGenre = Object.fromEntries(GENRES.map(g => [g, 0]));
     for (const r of rooms.values()) byGenre[r.genre] += r.players.size;
@@ -56,6 +60,27 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/vendor/three/')) return serveFile(res, VENDOR, url.pathname.slice('/vendor/three/'.length));
   serveFile(res, PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname);
 });
+
+// ---- Emoji (WhatsApp-style categories) ---------------------------------------
+// Full Unicode set from unicode-emoji-json (MIT), limited to Emoji 15.0 so every
+// recent phone can draw them. Smileys and People are merged like WhatsApp does.
+const EMOJI_GROUPS = (() => {
+  const raw = require('unicode-emoji-json/data-by-group.json');
+  const tabs = [
+    { id: 'smileys', icon: '😀', name: 'Smileys & People', from: ['Smileys & Emotion', 'People & Body'] },
+    { id: 'animals', icon: '🐻', name: 'Animals & Nature', from: ['Animals & Nature'] },
+    { id: 'food', icon: '🍔', name: 'Food & Drink', from: ['Food & Drink'] },
+    { id: 'activity', icon: '⚽', name: 'Activity', from: ['Activities'] },
+    { id: 'travel', icon: '✈️', name: 'Travel & Places', from: ['Travel & Places'] },
+    { id: 'objects', icon: '💡', name: 'Objects', from: ['Objects'] },
+    { id: 'symbols', icon: '🔣', name: 'Symbols', from: ['Symbols'] },
+    { id: 'flags', icon: '🏳️', name: 'Flags', from: ['Flags'] },
+  ];
+  return tabs.map(t => ({ id: t.id, icon: t.icon, name: t.name,
+    emojis: raw.filter(g => t.from.includes(g.name)).flatMap(g => g.emojis).filter(e => parseFloat(e.emoji_version) <= 15).map(e => [e.emoji, e.name]) }));
+})();
+const EMOJI_JSON = JSON.stringify(EMOJI_GROUPS);
+const ALLOWED_EMOJI = new Set(EMOJI_GROUPS.flatMap(g => g.emojis.map(e => e[0])));
 
 // ---- Usernames --------------------------------------------------------------
 const takenNames = new Set(); // lower-cased, global across rooms
@@ -187,6 +212,40 @@ function handlePlaylist(player, room, msg) {
   }
 }
 
+// ---- Beat grids for playlist songs (crowd-sourced tap-to-sync) -----------------
+// Browsers cannot read audio from the YouTube player, so fans tap along once;
+// we keep the median of recent submissions per video and persist them to disk.
+const BEATS_FILE = path.join(__dirname, 'data', 'beats.json');
+const beatGrids = new Map(); // videoId -> { subs: [{bpm, offset, by}], grid }
+try { for (const [id, v] of Object.entries(JSON.parse(fs.readFileSync(BEATS_FILE, 'utf8')))) beatGrids.set(id, v); } catch {}
+let saveTimer = null;
+const saveBeats = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => fs.promises.writeFile(BEATS_FILE, JSON.stringify(Object.fromEntries(beatGrids))).catch(() => {}), 2000); };
+const VIDEO_ID = /^[\w-]{11}$/;
+
+function handleBeats(player, room, msg) {
+  if (typeof msg.videoId !== 'string' || !VIDEO_ID.test(msg.videoId)) return;
+  if (msg.t === 'beat-get') {
+    const e = beatGrids.get(msg.videoId);
+    return sendTo(player, e ? { t: 'beat-grid', videoId: msg.videoId, ...e.grid } : { t: 'beat-none', videoId: msg.videoId });
+  }
+  if (msg.t === 'beat-tap') {
+    const bpm = Number(msg.bpm), offset = Number(msg.offset);
+    if (!(bpm >= 60 && bpm <= 200) || !(offset >= 0 && offset < 60 / bpm + 0.01)) return;
+    if (Date.now() - (player.lastBeatTap || 0) < 5000) return;
+    player.lastBeatTap = Date.now();
+    const e = beatGrids.get(msg.videoId) || { subs: [] };
+    e.subs.push({ bpm, offset, by: player.name });
+    e.subs = e.subs.slice(-7);
+    // median tempo wins; use the most recent submission that agrees with it (within 3%)
+    const sorted = [...e.subs].sort((a, b) => a.bpm - b.bpm), med = sorted[Math.floor(sorted.length / 2)].bpm;
+    const pick = [...e.subs].reverse().find(s => Math.abs(s.bpm - med) / med < 0.03) || sorted[Math.floor(sorted.length / 2)];
+    e.grid = { bpm: pick.bpm, offset: pick.offset, by: pick.by };
+    beatGrids.set(msg.videoId, e);
+    saveBeats();
+    broadcast(room, { t: 'beat-grid', videoId: msg.videoId, ...e.grid, fresh: true });
+  }
+}
+
 const publicPlayer = p => ({ id: p.id, name: p.name, avatar: p.avatar, x: p.x, y: p.y, z: p.z, ry: p.ry, anim: p.anim, social: p.social });
 
 // ---- Consent-based social exchange -----------------------------------------
@@ -296,6 +355,7 @@ function handleSocial(player, room, msg) {
 // ---- WebSocket protocol -----------------------------------------------------
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 const PLAYLIST_TYPES = new Set(['pl-info', 'pl-duration', 'pl-error']);
+const BEAT_TYPES = new Set(['beat-get', 'beat-tap']);
 const SOCIAL_TYPES = new Set(['social-optin', 'connect-req', 'connect-resp', 'connect-share', 'connect-cancel', 'block', 'unblock', 'report']);
 
 wss.on('connection', ws => {
@@ -339,6 +399,7 @@ wss.on('connection', ws => {
     if (!player) return;
     if (SOCIAL_TYPES.has(msg.t)) return handleSocial(player, room, msg);
     if (PLAYLIST_TYPES.has(msg.t)) return handlePlaylist(player, room, msg);
+    if (BEAT_TYPES.has(msg.t)) return handleBeats(player, room, msg);
 
     switch (msg.t) {
       case 'move': {
@@ -354,7 +415,10 @@ wss.on('connection', ws => {
         break;
       }
       case 'emote': {
-        if (['dance', 'wave', 'cheer', 'heart', 'spin'].includes(msg.e)) broadcast(room, { t: 'emote', id: player.id, e: msg.e });
+        const now = Date.now();
+        player.emoteTimes = (player.emoteTimes || []).filter(x => now - x < 1000);
+        if (player.emoteTimes.length >= 5) return; // max 5 reactions per second
+        if (typeof msg.e === 'string' && ALLOWED_EMOJI.has(msg.e)) { player.emoteTimes.push(now); broadcast(room, { t: 'emote', id: player.id, e: msg.e }); }
         break;
       }
       case 'chat': {

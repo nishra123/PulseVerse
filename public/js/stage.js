@@ -3,6 +3,8 @@ import { buildAvatar, randomAvatar, animateAvatar, playEmote } from './avatar.js
 import { Stadium } from './stadium.js';
 import { material } from './textures.js';
 
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const PALETTES = {
   'Intro': ['#4b2bff', '#00e5ff'],
   'Warm Up': ['#7b5cff', '#00e5ff'],
@@ -14,6 +16,7 @@ const PALETTES = {
   'Afterglow': ['#ff3df2', '#7b5cff'],
   'Outro': ['#4b2bff', '#ff3df2'],
   'Intermission': ['#2a1f55', '#4b2bff'],
+  'Encore': ['#ff3df2', '#fff200'],
 };
 
 export class Stage {
@@ -99,7 +102,17 @@ export class Stage {
       const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
       pivot.add(beam);
       g.add(pivot);
-      this.beams.push({ pivot, beam, i });
+      this.beams.push({ pivot, beam, i, rx: 0.5, rz: 0, tx: 0.5, tz: 0 });
+    }
+    // blinders: rows of warm lamps that fire on the downbeat
+    this.blinderMat = new THREE.MeshBasicMaterial({ color: '#000000' });
+    const lampGeo = new THREE.CircleGeometry(0.55, 16);
+    for (let i = 0; i < 12; i++) {
+      for (const row of [0, 1]) {
+        const lamp = new THREE.Mesh(lampGeo, this.blinderMat);
+        lamp.position.set(-16.5 + i * 3, 22.5 + row * 1.3, 2.2);
+        g.add(lamp);
+      }
     }
   }
 
@@ -240,6 +253,7 @@ export class Stage {
         g.textAlign = 'left'; g.fillText(txt, x, H - 10); g.textAlign = 'center';
       }
     }
+    if (show.section.energy >= 0.8 && this.hit > 0.05) { g.fillStyle = `rgba(255,255,255,${(this.hit * (REDUCED_MOTION ? 0.08 : 0.28)).toFixed(3)})`; g.fillRect(0, 0, W, H); }
     this.ledTex.needsUpdate = true;
   }
 
@@ -263,10 +277,15 @@ export class Stage {
   update(dt, show, energy, t) {
     const sec = show.section;
     const pal = PALETTES[sec.name];
-    this.colA.lerp(new THREE.Color(pal[0]), Math.min(1, dt * 2));
-    this.colB.lerp(new THREE.Color(pal[1]), Math.min(1, dt * 2));
+    const beatIdx = Math.floor(show.beat), bar = Math.floor(show.beat / 4), beatInBar = beatIdx % 4;
+    // colours swap every 4 bars in high-energy sections
+    const swap = sec.energy >= 1 && Math.floor(bar / 4) % 2 === 1;
+    this.colA.lerp(new THREE.Color(pal[swap ? 1 : 0]), Math.min(1, dt * 4));
+    this.colB.lerp(new THREE.Color(pal[swap ? 0 : 1]), Math.min(1, dt * 4));
     const ph = show.beat % 1;
     const pulse = Math.pow(1 - ph, 2) * sec.energy;
+    const hit = Math.pow(1 - ph, 4); // sharp kick envelope
+    this.hit = hit;
 
     this.drawLED(show, energy, t);
     this.drawFace(show, energy);
@@ -278,6 +297,11 @@ export class Stage {
     this.hemi.color.copy(this.colA).multiplyScalar(0.5 + pulse * 0.4);
     this.wash.color.copy(this.colB); this.wash.intensity = sec.intermission ? 0.2 : 0.6 + pulse * 1.2;
     this.stadium.update(dt, show, energy, t, this.colA, this.colB, this.nowPlaying);
+    this.stadium.ribbonMat.color.setScalar(0.55 + hit * 0.6 * Math.min(1, sec.energy));
+    // blinders: downbeat of each bar when it's pumping, every beat for the first 2 bars of a drop
+    const dropStart = sec.drop && show.bar - sec.from < 2;
+    const blind = sec.energy >= 1 && !sec.intermission && (beatInBar === 0 || dropStart) ? hit : 0;
+    this.blinderMat.color.setRGB(1, 0.82, 0.55).multiplyScalar(blind * (REDUCED_MOTION ? 0.35 : 1.6));
     this.speakers.forEach(s => { s.scale.setScalar(1 + pulse * 0.15); s.material.color.copy(this.colB).multiplyScalar(0.4 + pulse); });
 
     // DJ moves
@@ -297,21 +321,36 @@ export class Stage {
     this.lasers.forEach(({ pivot, m, i }) => {
       pivot.visible = lasersOn;
       if (!lasersOn) return;
-      const sweep = sec.drop ? Math.sin(t * 2.2 + i * 0.5) * 0.9 : Math.sin(t * 0.8 + i * 0.3) * 0.6;
-      pivot.rotation.set(1.05 + Math.sin(t * 1.3 + i) * 0.15, 0, sweep);
+      const spread = (i - 4.5) / 4.5, b = show.beat;
+      let tilt = 1.05, sweep;
+      switch (bar % 4) {
+        case 0: sweep = spread * 0.9; break;                                        // static fan
+        case 1: sweep = Math.sin(b * Math.PI / 2 + i * 0.4) * 0.8; break;            // sweep, one cycle per 4 beats
+        case 2: sweep = (i % 2 ? 1 : -1) * Math.sin(b * Math.PI / 2) * 0.9; break;  // scissor
+        default: sweep = spread * 0.5; tilt = 1.05 + (beatIdx % 2 ? 0.25 : -0.2);   // tilt on the beat
+      }
+      pivot.rotation.set(tilt, 0, sweep);
       m.material.color.copy(i % 2 ? this.colA : this.colB);
-      m.material.opacity = 0.35 + pulse * 0.65;
+      m.material.opacity = 0.25 + hit * 0.75;
     });
 
     // spotlights
-    this.beams.forEach(({ pivot, beam, i }) => {
-      pivot.rotation.set(0.5 + Math.sin(t * 0.7 + i) * 0.35, 0, Math.sin(t * 0.5 + i * 0.8) * 0.5);
+    const hash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
+    this.beams.forEach(bm => {
+      const { pivot, beam, i } = bm;
+      if (sec.energy >= 0.8) {
+        const step = sec.drop ? beatIdx : Math.floor(beatIdx / 2);
+        if (sec.drop && beatIdx % 2) { bm.tx = 0.25; bm.tz = 0; }                  // all converge on the DJ
+        else { bm.tx = 0.25 + hash(step, i) * 0.6; bm.tz = (hash(i, step) - 0.5) * 1.2; }
+      } else { bm.tx = 0.5 + Math.sin(t * 0.7 + i) * 0.3; bm.tz = Math.sin(t * 0.5 + i * 0.8) * 0.5; }
+      const k = Math.min(1, dt * (sec.energy >= 0.8 ? 14 : 3));
+      bm.rx += (bm.tx - bm.rx) * k; bm.rz += (bm.tz - bm.rz) * k;
+      pivot.rotation.set(bm.rx, 0, bm.rz);
       beam.material.color.copy(i % 2 ? this.colA : this.colB);
-      beam.material.opacity = sec.intermission ? 0.02 : 0.05 + pulse * 0.08;
+      beam.material.opacity = sec.intermission ? 0.02 : 0.04 + hit * 0.14 * Math.min(1.2, sec.energy);
     });
 
     // fireworks on the drop
-    const beatIdx = Math.floor(show.beat);
     if (beatIdx !== this.lastBeat) {
       this.lastBeat = beatIdx;
       if (sec.drop && beatIdx % 2 === 0) { this.launchFirework(); if (show.bar === sec.from) for (let k = 0; k < 4; k++) this.launchFirework(); }

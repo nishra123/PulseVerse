@@ -367,6 +367,39 @@ export function animateAvatar(avatar, dt, beat, moving, energy = 1) {
         u.rig.rotation.y = t * 11;
         armSide(armL, 1.4); armSide(armR, 1.4);
         if (t > 1.5) u.emote = null; break;
+      case 'laugh': // lean back, shoulders shaking, hand on belly
+        u.spine.rotation.x = -0.25 + Math.sin(t * 28) * 0.04; u.head.rotation.x = -0.35;
+        armL.shoulder.rotation.x = -0.6; armL.elbow.rotation.x = -1.6; armSide(armL, -0.1);
+        armR.shoulder.rotation.x = -0.5; armR.elbow.rotation.x = -1.5;
+        u.pelvis.position.y = 0.92 + Math.abs(Math.sin(t * 14)) * 0.02;
+        if (t > 2) u.emote = null; break;
+      case 'clap': {
+        const c = Math.abs(Math.sin(t * 10));
+        for (const a of [armL, armR]) { a.shoulder.rotation.x = -1.25; armSide(a, -0.35 + c * 0.3); a.elbow.rotation.x = -0.9; }
+        if (t > 2) u.emote = null; break;
+      }
+      case 'shock': // hands on head
+        for (const a of [armL, armR]) { armSide(a, 2.3); a.elbow.rotation.z = -a.side * 1.9; }
+        u.spine.rotation.x = -0.15; u.head.rotation.x = -0.2;
+        u.rig.position.y = t < 0.25 ? Math.sin(t / 0.25 * Math.PI) * 0.12 : 0;
+        if (t > 2) u.emote = null; break;
+      case 'sad':
+        u.head.rotation.x = 0.55; u.spine.rotation.x = 0.25;
+        for (const a of [armL, armR]) { armSide(a, -0.05); a.elbow.rotation.x = -0.1; }
+        u.pelvis.position.y = 0.9;
+        if (t > 2.4) u.emote = null; break;
+      case 'facepalm':
+        armR.shoulder.rotation.x = -1.9; armSide(armR, -0.35); armR.elbow.rotation.x = -1.9;
+        u.head.rotation.x = 0.35; u.head.rotation.y = Math.sin(t * 4) * 0.15;
+        if (t > 2) u.emote = null; break;
+      case 'thumbs':
+        armR.shoulder.rotation.x = -1.4; armR.elbow.rotation.x = -0.9; armSide(armR, 0.15);
+        u.head.rotation.x = Math.sin(t * 8) * 0.12;
+        if (t > 1.6) u.emote = null; break;
+      case 'react': // quick happy hop
+        u.rig.position.y = t < 0.4 ? Math.sin(t / 0.4 * Math.PI) * 0.18 : 0;
+        armSide(armR, 0.5 + Math.sin(Math.min(1, t * 3) * Math.PI) * 1.4);
+        if (t > 1) u.emote = null; break;
     }
   }
 }

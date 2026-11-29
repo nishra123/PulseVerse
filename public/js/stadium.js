@@ -133,7 +133,8 @@ export class Stadium {
     this.ribbonTex = new THREE.CanvasTexture(c); this.ribbonTex.colorSpace = THREE.SRGBColorSpace;
     this.ribbonTex.wrapS = THREE.RepeatWrapping; this.ribbonTex.repeat.set(-4, 1); // seen from inside the bowl
     const geo = new THREE.CylinderGeometry(92.2, 92.2, 2.2, 128, 1, true, PHI_START, PHI_LEN);
-    const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.ribbonTex, side: THREE.BackSide }));
+    this.ribbonMat = new THREE.MeshBasicMaterial({ map: this.ribbonTex, side: THREE.BackSide });
+    const ribbon = new THREE.Mesh(geo, this.ribbonMat);
     ribbon.position.y = 19.4;
     this.group.add(ribbon);
     this.drawRibbon('PULSEVERSE  •  THE CONCERT WHERE THE WHOLE WORLD SHOWS UP', '#00e5ff');

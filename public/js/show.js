@@ -66,7 +66,11 @@ export const GENRES = { playlist: { ...SYNTH_GENRES.edm, label: 'Playlist', emoj
 export function makeShow(genreId) {
   const g = GENRES[genreId] || GENRES.edm;
   const BEAT = 60 / g.bpm, BAR = BEAT * 4, STEP = BEAT / 4, LOOP = BARS_PER_LOOP * BAR;
-  const sections = BASE_SECTIONS.map(s => ({ ...s, energy: s.energy * g.energyScale }));
+  const sections = BASE_SECTIONS.map(s => {
+    const out = { ...s, energy: s.energy * g.energyScale };
+    if (g.playlist) { out.energy = Math.max(0.9, out.energy); if (out.intermission) Object.assign(out, { name: 'Encore', intermission: false, energy: 1.1 }); }
+    return out;
+  });
   const state = t => {
     const songT = ((t % LOOP) + LOOP) % LOOP;
     const bar = Math.floor(songT / BAR);
