@@ -400,6 +400,15 @@ export class Stage {
     const booth = this.dj.getWorldPosition(new THREE.Vector3());
     const B = RUNWAY.B_Z, y = 3;
     this.walkPath = [booth, new THREE.Vector3(2.6, y, booth.z + 0.05), new THREE.Vector3(2.6, y, booth.z + 2.7), new THREE.Vector3(0.6, y, booth.z + 7), new THREE.Vector3(0, y, -10.5), new THREE.Vector3(0, y, B - 2.5), new THREE.Vector3(0, y, B - 0.8)];
+    // follow spot from the front-of-house tower, with a visible beam, for when the artist comes out
+    this.spotTarget = new THREE.Object3D(); this.scene.add(this.spotTarget);
+    this.followSpot = new THREE.SpotLight('#fff1dc', 0, 0, 0.07, 0.45, 0);
+    this.followSpot.position.set(0, 30, 62); this.followSpot.target = this.spotTarget;
+    this.scene.add(this.followSpot);
+    const spotGeo = new THREE.ConeGeometry(1.6, 1, 24, 1, true); spotGeo.translate(0, -0.5, 0);
+    this.spotBeam = new THREE.Mesh(spotGeo, beamMaterial()); this.spotBeam.visible = false;
+    this.spotBeam.material.uniforms.color.value.set('#fff1dc');
+    this.scene.add(this.spotBeam);
     this.walkLen = [0];
     for (let i = 1; i < this.walkPath.length; i++) this.walkLen.push(this.walkLen[i - 1] + this.walkPath[i].distanceTo(this.walkPath[i - 1]));
     this.events = [];
@@ -433,6 +442,18 @@ export class Stage {
       this.lastPhase = ps.phase;
     }
     this.performer = ps;
+    // follow spot fades in while the artist is out
+    const on = ps.phase !== 'booth';
+    this.followSpot.intensity += ((on ? 5 : 0) - this.followSpot.intensity) * Math.min(1, dt * 3);
+    this.spotBeam.visible = this.followSpot.intensity > 0.05;
+    if (this.spotBeam.visible) {
+      const head = this.dj.userData.head.getWorldPosition(new THREE.Vector3());
+      this.spotTarget.position.copy(head).setY(head.y - 1);
+      const from = this.followSpot.position, len = from.distanceTo(this.spotTarget.position);
+      this.spotBeam.position.copy(from); this.spotBeam.scale.set(1, len, 1);
+      this.spotBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), this.spotTarget.position.clone().sub(from).normalize());
+      this.spotBeam.material.uniforms.opacity.value = 0.05 * (this.followSpot.intensity / 5);
+    }
     if (ps.phase === 'booth') {
       this.dj.position.set(0, 1, 0.2); this.dj.rotation.y = 0;
       return this.animateDJ(dt, show, cues, t);
