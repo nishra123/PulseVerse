@@ -5,6 +5,8 @@
 //   sweeping the sky; plus B-stage pyro when the performer comes out on the runway.
 // Everything reads the LightDirector cues (kick / snare / level / build / drop / phrase).
 import * as THREE from 'three';
+import { RUNWAY } from './stadium.js';
+const SH = RUNWAY.H; // stage height
 
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -91,13 +93,13 @@ export class ShowFX {
     this.jets = [];
     for (let i = 0; i < 8; i++) {
       const a = -Math.PI * 0.36 + (i / 7) * Math.PI * 0.72;
-      this.jets.push(new THREE.Vector3(Math.sin(a) * 21.2, 3.1, -32 + Math.cos(a) * 21.2));
+      this.jets.push(new THREE.Vector3(Math.sin(a) * 21.2, SH + 0.1, -32 + Math.cos(a) * 21.2));
     }
     // four jets around the B-stage at the end of the runway (world z = 14)
-    this.bJets = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => new THREE.Vector3(sx * 3.3, 3.1, 14 + sz * 3.3));
-    this.co2 = [new THREE.Vector3(-26, 3.2, -26), new THREE.Vector3(26, 3.2, -26), new THREE.Vector3(-12, 3.2, -11), new THREE.Vector3(12, 3.2, -11)];
+    this.bJets = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => new THREE.Vector3(sx * 3.3, SH + 0.1, 14 + sz * 3.3));
+    this.co2 = [new THREE.Vector3(-26, SH + 0.2, -26), new THREE.Vector3(26, SH + 0.2, -26), new THREE.Vector3(-12, SH + 0.2, -11), new THREE.Vector3(12, SH + 0.2, -11)];
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.5, 12), new THREE.MeshStandardMaterial({ color: '#222228', metalness: 0.8, roughness: 0.3 }));
-    for (const j of [...this.jets, ...this.bJets, ...this.co2]) { const b = base.clone(); b.position.copy(j).setY(3.25); this.scene.add(b); }
+    for (const j of [...this.jets, ...this.bJets, ...this.co2]) { const b = base.clone(); b.position.copy(j).setY(SH + 0.25); this.scene.add(b); }
     this.flameLight = new THREE.PointLight('#ff8a2a', 0, 140, 1);
     this.flameLight.position.set(0, 9, -10);
     this.scene.add(this.flameLight);
@@ -247,7 +249,7 @@ export class ShowFX {
   }
 
   confettiBurst() {
-    const cannons = [[-16, 3.2, -14], [-6, 3.2, -10.5], [6, 3.2, -10.5], [16, 3.2, -14]];
+    const cannons = [[-16, SH + 0.2, -14], [-6, SH + 0.2, -10.5], [6, SH + 0.2, -10.5], [16, SH + 0.2, -14]];
     const per = Math.floor(this.conf.length / 4);
     for (const c of cannons) for (let k = 0; k < per; k++) {
       const pc = this.conf[this.confCursor]; this.confCursor = (this.confCursor + 1) % this.conf.length;

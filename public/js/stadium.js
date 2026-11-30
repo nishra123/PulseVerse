@@ -8,7 +8,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 
 const GAP = 1.05;
 /** Runway geometry shared with the stage, the barriers and player collision (world units). */
-export const RUNWAY = { W: 3.7, R_MAIN: 24.4, B_Z: 14, B_R: 7, HALF: 2.3, B_STAGE_R: 5.5 };                 // radians left open behind the stage (stage faces +z from z=-32)
+export const RUNWAY = { W: 3.7, R_MAIN: 24.4, B_Z: 14, B_R: 7, HALF: 2.3, B_STAGE_R: 5.5, H: 2 }; // H = stage, runway and B-stage height (m)                 // radians left open behind the stage (stage faces +z from z=-32)
 const PHI_START = Math.PI + GAP / 2, PHI_LEN = Math.PI * 2 - GAP;
 
 function tierProfile(r0, y0, rows, tread, rise) {

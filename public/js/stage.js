@@ -31,6 +31,7 @@ const DJ_LOOK = {
   shoes: 'hightops', shoeColor: '#f5f5f5', acc: 'headphones', neck: 'chain', band: 'both wrists', glowColor: '#00e5ff',
 };
 const DJ_SCALE = 4.2;
+const H = RUNWAY.H;              // deck height shared by main stage, runway and B-stage
 const BOOTH_SCALE = 0.3;          // booth + DJ at human scale (NOVA ~2.3 m, a little larger than life)
 const WALK_SPEED = 3.2;           // m/s when jogging down the runway
 // walk-outs: arrive on the B-stage at these bars of the show and head back at `back`
@@ -140,27 +141,27 @@ export class Stage {
     this.fascia.t.wrapS = THREE.RepeatWrapping;
     const fasciaMat = this.fasciaMat = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ffffff', emissiveMap: this.fascia.t, emissiveIntensity: 1.2, roughness: 0.5 });
     const top = material('floor', '#121216', { roughness: 0.35, metalness: 0.3, repeat: 8, envMapIntensity: 0.35, size: getTextureQuality().floor });
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 3, 96, 1, false, -Math.PI / 2, Math.PI), [fasciaMat, top, top]);
-    deck.position.y = 1.5; deck.receiveShadow = true;
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, H, 96, 1, false, -Math.PI / 2, Math.PI), [fasciaMat, top, top]);
+    deck.position.y = H / 2; deck.receiveShadow = true;
     g.add(deck);
     // back of the deck (flat side) so the stage is solid from every angle
-    const back = new THREE.Mesh(new THREE.BoxGeometry(44, 3, 0.4), material('metal', '#2a2a30'));
-    back.position.set(0, 1.5, -0.2);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(44, H, 0.4), material('metal', '#2a2a30'));
+    back.position.set(0, H / 2, -0.2);
     g.add(back);
     this.deckEdge = new THREE.Mesh(new THREE.TorusGeometry(22.02, 0.08, 6, 96, Math.PI), new THREE.MeshBasicMaterial({ color: '#00e5ff' }));
-    this.deckEdge.rotation.x = -Math.PI / 2; this.deckEdge.rotation.z = Math.PI; this.deckEdge.position.y = 3.02;
+    this.deckEdge.rotation.x = -Math.PI / 2; this.deckEdge.rotation.z = Math.PI; this.deckEdge.position.y = H + 0.02;
     g.add(this.deckEdge);
 
     // subwoofer row in the pit (front of stage)
     const grille = material('cotton', '#1a1a1e', { roughness: 0.9, repeat: 2 });
-    const subGeo = new THREE.BoxGeometry(1.5, 1.2, 1);
+    const subGeo = new THREE.BoxGeometry(1.5, 1.0, 1);
     const cone = new THREE.CircleGeometry(0.42, 24);
     const coneMat = new THREE.MeshStandardMaterial({ color: '#0c0c0e', roughness: 0.6, metalness: 0.3 });
     this.subCones = [];
     for (let i = 0; i < 26; i++) {
       const a = -Math.PI * 0.42 + (i / 25) * Math.PI * 0.84;
       const sub = new THREE.Group();
-      sub.position.set(Math.sin(a) * 23.1, 0.6, Math.cos(a) * 23.1); sub.rotation.y = a;
+      sub.position.set(Math.sin(a) * 23.1, 0.5, Math.cos(a) * 23.1); sub.rotation.y = a;
       sub.add(new THREE.Mesh(subGeo, grille));
       const c1 = new THREE.Mesh(cone, coneMat); c1.position.z = 0.51; sub.add(c1);
       this.subCones.push(c1);
@@ -193,20 +194,20 @@ export class Stage {
     const sideMat = this.fasciaMat.clone(); sideMat.emissiveMap = sideTex;
     const top = material('floor', '#121216', { roughness: 0.32, metalness: 0.3, repeat: [1, 6], envMapIntensity: 0.35, size: getTextureQuality().floor });
     const dark = material('metal', '#141418');
-    const walk = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, 3, len), [sideMat, sideMat, top, dark, dark, dark]);
-    walk.position.set(0, 1.5, zStart + len / 2); walk.receiveShadow = true;
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, H, len), [sideMat, sideMat, top, dark, dark, dark]);
+    walk.position.set(0, H / 2, zStart + len / 2); walk.receiveShadow = true;
     g.add(walk);
     const ringTex = this.fascia.t.clone(); ringTex.repeat.set(2, 1);
     const ringMat = this.fasciaMat.clone(); ringMat.emissiveMap = ringTex;
     const bTop = material('floor', '#121216', { roughness: 0.32, metalness: 0.3, repeat: 3, envMapIntensity: 0.35 });
-    const bstage = new THREE.Mesh(new THREE.CylinderGeometry(B_STAGE_R, B_STAGE_R, 3, 72), [ringMat, bTop, bTop]);
-    bstage.position.set(0, 1.5, zEnd); bstage.receiveShadow = true;
+    const bstage = new THREE.Mesh(new THREE.CylinderGeometry(B_STAGE_R, B_STAGE_R, H, 72), [ringMat, bTop, bTop]);
+    bstage.position.set(0, H / 2, zEnd); bstage.receiveShadow = true;
     g.add(bstage);
     // glowing edge strips along the runway and round the B-stage
     this.runwayGlow = new THREE.MeshBasicMaterial({ color: '#00e5ff' });
-    for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, len - 2), this.runwayGlow); st.position.set(sx * (HALF - 0.04), 3.03, zStart + (len - 2) / 2); g.add(st); }
+    for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, len - 2), this.runwayGlow); st.position.set(sx * (HALF - 0.04), H + 0.03, zStart + (len - 2) / 2); g.add(st); }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(B_STAGE_R - 0.04, 0.05, 6, 96), this.runwayGlow);
-    ring.rotation.x = Math.PI / 2; ring.position.set(0, 3.03, zEnd); g.add(ring);
+    ring.rotation.x = Math.PI / 2; ring.position.set(0, H + 0.03, zEnd); g.add(ring);
   }
 
   buildRoof() {
@@ -270,16 +271,16 @@ export class Stage {
     this.ledMat = new THREE.MeshBasicMaterial({ map: this.ledCv.t, aoMap: mask, aoMapIntensity: 0.65, color: '#c8c8c8' });
     const geo = new THREE.PlaneGeometry(50, 22);
     const led = new THREE.Mesh(geo, this.ledMat);
-    led.position.set(0, 14.5, -15);
+    led.position.set(0, 13.5, -15);
     g.add(led);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(51.5, 23.5, 0.8), material('metal', '#1c1c22'));
-    frame.position.set(0, 14.5, -15.5);
+    frame.position.set(0, 13.5, -15.5);
     g.add(frame);
     // centre video screen above the DJ (YouTube video is mapped here when playing)
     // the LED wall lights the stage, DJ and front rows with its own colours
     RectAreaLightUniformsLib.init();
     this.ledLight = new THREE.RectAreaLight('#ff3df2', 4, 50, 22);
-    this.ledLight.position.set(0, 14.5, -32 - 14.6); this.ledLight.lookAt(0, 6, 0);
+    this.ledLight.position.set(0, 13.5, -32 - 14.6); this.ledLight.lookAt(0, 6, 0);
     this.scene.add(this.ledLight);
     this.videoScreen = new THREE.Mesh(new THREE.PlaneGeometry(19.2, 10.8), new THREE.MeshBasicMaterial({ color: '#000000' }));
     this.videoScreen.position.set(0, 18, -14.6);
@@ -355,7 +356,7 @@ export class Stage {
 
   buildDJ() {
     const g = new THREE.Group();
-    g.position.set(0, 3, 6);
+    g.position.set(0, H, 6);
     g.scale.setScalar(BOOTH_SCALE);
     this.stage.add(g);
     this.djGroup = g;
@@ -398,7 +399,7 @@ export class Stage {
   buildWalkPath() {
     this.stage.updateMatrixWorld(true);
     const booth = this.dj.getWorldPosition(new THREE.Vector3());
-    const B = RUNWAY.B_Z, y = 3;
+    const B = RUNWAY.B_Z, y = H;
     this.walkPath = [booth, new THREE.Vector3(2.6, y, booth.z + 0.05), new THREE.Vector3(2.6, y, booth.z + 2.7), new THREE.Vector3(0.6, y, booth.z + 7), new THREE.Vector3(0, y, -10.5), new THREE.Vector3(0, y, B - 2.5), new THREE.Vector3(0, y, B - 0.8)];
     // follow spot from the front-of-house tower, with a visible beam, for when the artist comes out
     this.spotTarget = new THREE.Object3D(); this.scene.add(this.spotTarget);
@@ -458,7 +459,7 @@ export class Stage {
       this.dj.position.set(0, 1, 0.2); this.dj.rotation.y = 0;
       return this.animateDJ(dt, show, cues, t);
     }
-    this.djGroup.position.y = 3;
+    this.djGroup.position.y = H;
     const { pos, dir } = this.walkAt(ps.s);
     this.dj.position.copy(this.djGroup.worldToLocal(pos.clone()));
     const bar = Math.floor(show.beat / 4), beatIdx = Math.floor(show.beat);
@@ -490,7 +491,7 @@ export class Stage {
     const geo = new THREE.CylinderGeometry(0.05, 0.05, 90, 6, 1, true); geo.translate(0, 45, 0);
     for (let i = 0; i < 10; i++) {
       const pivot = new THREE.Group();
-      pivot.position.set(-18 + i * 4, 3.3, -10.5);
+      pivot.position.set(-18 + i * 4, H + 0.3, -10.5);
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#ff3df2', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
       pivot.add(m);
       this.scene.add(pivot);
@@ -632,7 +633,7 @@ export class Stage {
     if (mode === 'handsUp') for (const a of [armL, armR]) { a.shoulder.rotation.x = -2.8 + Math.sin(show.beat * Math.PI) * 0.2 * a.side; side(a, 0.45); a.elbow.rotation.x = -0.2; }
     u.head.rotation.x = Math.sin(show.beat * Math.PI * 2) * 0.22 * Math.min(1.2, cues.level + 0.3);
     u.pelvis.rotation.y = Math.sin(t * 0.5) * 0.12;
-    this.djGroup.position.y = 3 + (sec.float ? 1.2 + Math.sin(t) * 0.6 : 0);
+    this.djGroup.position.y = H + (sec.float ? 1.2 + Math.sin(t) * 0.6 : 0);
     for (const { jog } of this.jogs) jog.rotation.y -= dt * 3.5;
   }
 

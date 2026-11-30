@@ -27,6 +27,7 @@ One click deploys your own copy (free plan, WebSockets supported). Share the `ht
 - **B-stage pyro**: flames and CO₂ fire around the B-stage when he arrives, with smaller bursts every 4 bars while he's out. The side screens follow him with live close-ups, and nearby fans turn to watch him.
 - The booth and DJ are now **human-sized** (previously a 7.5 m giant), like a real show where the screens provide the close-ups.
 - The giant crowd balloons were removed.
+- The main stage, runway and B-stage are all **2 m high** and perfectly level (realistic concert height), so NOVA walks straight out from the decks.
 
 ## What's new in v0.7: stadium-show atmosphere and more human fans
 
