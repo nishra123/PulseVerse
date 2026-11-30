@@ -1,8 +1,8 @@
 // Stadium show effects, cued from the music like a real show controller:
 //   LED wristbands on every fan (pulses, waves around the bowl, sparkles),
 //   flame jets on the stage front, CO2 smoke cannons, fireworks scheduled so
-//   they burst exactly on the downbeat, confetti cannons, giant crowd balloons,
-//   and searchlights sweeping the sky.
+//   they burst exactly on the downbeat, confetti cannons and searchlights
+//   sweeping the sky; plus B-stage pyro when the performer comes out on the runway.
 // Everything reads the LightDirector cues (kick / snare / level / build / drop / phrase).
 import * as THREE from 'three';
 
@@ -83,7 +83,7 @@ export class ShowFX {
     for (const p of [this.fire, this.smoke, this.sparks]) scene.add(p.mesh);
     this.queue = []; this.time = 0; this.lastBeat = -1; this.wristMode = 0;
     this.flameLevel = 0;
-    this.buildJets(); this.buildWristbands(); this.buildConfetti(m ? 600 : 1600); this.buildBalloons(); this.buildSearchlights();
+    this.buildJets(); this.buildWristbands(); this.buildConfetti(m ? 600 : 1600); this.buildSearchlights();
   }
 
   // ---- stage-front flame and CO2 jets ------------------------------------------
@@ -93,16 +93,29 @@ export class ShowFX {
       const a = -Math.PI * 0.36 + (i / 7) * Math.PI * 0.72;
       this.jets.push(new THREE.Vector3(Math.sin(a) * 21.2, 3.1, -32 + Math.cos(a) * 21.2));
     }
+    // four jets around the B-stage at the end of the runway (world z = 14)
+    this.bJets = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => new THREE.Vector3(sx * 3.3, 3.1, 14 + sz * 3.3));
     this.co2 = [new THREE.Vector3(-26, 3.2, -26), new THREE.Vector3(26, 3.2, -26), new THREE.Vector3(-12, 3.2, -11), new THREE.Vector3(12, 3.2, -11)];
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.5, 12), new THREE.MeshStandardMaterial({ color: '#222228', metalness: 0.8, roughness: 0.3 }));
-    for (const j of [...this.jets, ...this.co2]) { const b = base.clone(); b.position.copy(j).setY(3.25); this.scene.add(b); }
+    for (const j of [...this.jets, ...this.bJets, ...this.co2]) { const b = base.clone(); b.position.copy(j).setY(3.25); this.scene.add(b); }
     this.flameLight = new THREE.PointLight('#ff8a2a', 0, 140, 1);
     this.flameLight.position.set(0, 9, -10);
     this.scene.add(this.flameLight);
   }
 
-  flame(i, strength = 1) {
-    const p = this.jets[i], n = Math.round((this.opts.mobile ? 26 : 60) * strength);
+  flame(i, strength = 1) { this.flameAt(this.jets[i], strength); }
+
+  /** Performer reaches the B-stage: flames + CO2 around it. */
+  bstageBurst(strength = 1) {
+    for (const p of this.bJets) this.flameAt(p, strength);
+    for (const p of this.bJets) for (let k = 0; k < (this.opts.mobile ? 14 : 30) * strength; k++) this.smoke.spawn({
+      p: [p.x, p.y + 0.4, p.z], v: [(Math.random() - 0.5) * 5, 14 + Math.random() * 8, (Math.random() - 0.5) * 5],
+      life: 1.2 + Math.random() * 0.6, s0: 1, s1: 7, c0: [0.92, 0.94, 1], c1: [0.6, 0.6, 0.7], drag: 2.2, grav: 1,
+    });
+  }
+
+  flameAt(p, strength = 1) {
+    const n = Math.round((this.opts.mobile ? 26 : 60) * strength);
     for (let k = 0; k < n; k++) {
       const delay = Math.random() * 0.3, core = k % 3 === 0;
       this.at(this.time + delay, () => this.fire.spawn({
@@ -264,34 +277,6 @@ export class ShowFX {
     if (any) this.confetti.instanceMatrix.needsUpdate = true;
   }
 
-  // ---- giant balloons bouncing over the crowd ---------------------------------------
-  buildBalloons() {
-    this.balloons = [];
-    const geo = new THREE.SphereGeometry(1.2, 32, 24);
-    for (let i = 0; i < 6; i++) {
-      const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().fromArray(PALETTE[i]), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1, emissive: new THREE.Color().fromArray(PALETTE[i]), emissiveIntensity: 0.15 });
-      const b = new THREE.Mesh(geo, mat);
-      b.position.set((Math.random() - 0.5) * 50, 5 + Math.random() * 4, 2 + Math.random() * 34);
-      b.userData = { v: new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2) };
-      this.scene.add(b); this.balloons.push(b);
-    }
-  }
-
-  updateBalloons(dt, players, kick) {
-    for (const b of this.balloons) {
-      const v = b.userData.v, p = b.position;
-      v.y -= 3.2 * dt; // very light
-      // the crowd keeps them up: bounce off raised hands
-      if (p.y < 3.6 && v.y < 0) { v.y = 4.5 + Math.random() * 2.5; v.x += (Math.random() - 0.5) * 3; v.z += (Math.random() - 0.5) * 3; }
-      for (const pl of players) { const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz); if (d < 2.2 && p.y < 4.5) { v.x += (dx / (d || 1)) * 4; v.z += (dz / (d || 1)) * 4; v.y = Math.max(v.y, 5); } }
-      v.x *= Math.exp(-0.4 * dt); v.z *= Math.exp(-0.4 * dt);
-      p.addScaledVector(v, dt);
-      const r = Math.hypot(p.x, p.z); if (r > 44) { p.x *= 44 / r; p.z *= 44 / r; v.x *= -0.5; v.z *= -0.5; }
-      if (p.z < -5) { p.z = -5; v.z = Math.abs(v.z); }
-      b.scale.setScalar(1 + kick * 0.03);
-    }
-  }
-
   // ---- searchlights sweeping the sky from the stadium roof ------------------------
   buildSearchlights() {
     this.search = [];
@@ -317,7 +302,7 @@ export class ShowFX {
    * @param show   show state (beat clock)
    * @param cues   LightDirector cues
    * @param bpm    current tempo (for timing fireworks to downbeats)
-   * @param players [{x,z}] positions that can bump balloons
+   * @param players [{x,z}] fan positions (unused for now)
    */
   update(dt, show, cues, t, colA, colB, bpm, players) {
     this.time += dt;
@@ -349,7 +334,6 @@ export class ShowFX {
     const target = show.section.intermission ? 1 : 0.32;
     crowdMat.color.setScalar(crowdMat.color.r + (target - crowdMat.color.r) * Math.min(1, dt * 2));
     this.updateConfetti(dt, t);
-    this.updateBalloons(dt, players, cues.kick);
 
     // fire lights up the stage and the front rows; shells flash the sky
     this.flameLevel *= Math.exp(-dt / 0.35);

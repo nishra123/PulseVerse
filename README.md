@@ -20,6 +20,14 @@
 
 One click deploys your own copy (free plan, WebSockets supported). Share the `https://….onrender.com` link with friends. On the free plan the server sleeps after ~15 min without visitors and takes ~1 min to wake up on the next visit.
 
+## What's new in v0.8: runway and B-stage
+
+- A **runway** runs from the front of the stage into the crowd and ends in a round **B-stage**. It has LED front panels on its sides, glossy flooring, glowing edge strips and steel barriers along both sides; the main barrier opens where the runway passes through. Fans can't walk onto it.
+- **NOVA walks out** twice a show (driven by the shared show clock, so everyone sees the same thing): he leaves the decks, jogs down the runway waving, and **arrives on the B-stage exactly on the main drop**. There he cheers, claps, dances and works each side of the crowd, and **turns to wave at you** if you're standing close. Then he heads back to the decks.
+- **B-stage pyro**: flames and CO₂ fire around the B-stage when he arrives, with smaller bursts every 4 bars while he's out. The side screens follow him with live close-ups, and nearby fans turn to watch him.
+- The booth and DJ are now **human-sized** (previously a 7.5 m giant), like a real show where the screens provide the close-ups.
+- The giant crowd balloons were removed.
+
 ## What's new in v0.7: stadium-show atmosphere and more human fans
 
 ### 🎆 Show effects, cued by the music
@@ -32,7 +40,6 @@ A show controller (`public/js/fx.js`) turns the light director's cues (kick, sna
 | **CO₂ cannons** | blast on drops and phrase starts; short puffs as a build-up peaks |
 | **Fireworks** (peony, ring, golden willow, crackle) | launched from the stadium rim so they **burst exactly on the downbeat**: launch time = burst time − flight time |
 | **Confetti cannons** | on drops; confetti flutters down and settles on the floor |
-| **Giant balloons** | bounce over the crowd all show; walk into one to knock it |
 | **Searchlights** | sweep the sky from the stadium roof, faster when it's loud |
 
 The stand crowd turns into silhouettes while the show runs (so the wristbands glow), and lights up again between shows when the floodlights come on.

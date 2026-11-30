@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildAvatar, randomAvatar, animateAvatar, playEmote } from './avatar.js';
-import { Stadium } from './stadium.js';
+import { Stadium, RUNWAY } from './stadium.js';
 import { material, getTextureQuality } from './textures.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 
@@ -31,6 +31,10 @@ const DJ_LOOK = {
   shoes: 'hightops', shoeColor: '#f5f5f5', acc: 'headphones', neck: 'chain', band: 'both wrists', glowColor: '#00e5ff',
 };
 const DJ_SCALE = 4.2;
+const BOOTH_SCALE = 0.3;          // booth + DJ at human scale (NOVA ~2.3 m, a little larger than life)
+const WALK_SPEED = 3.2;           // m/s when jogging down the runway
+// walk-outs: arrive on the B-stage at these bars of the show and head back at `back`
+const WALKOUTS = [{ arrive: 20, back: 27 }, { arrive: 56, back: 66 }];
 
 // ---- geometry helpers ---------------------------------------------------------
 /** Box truss (4 chords + zig-zag lacing) along +x, length L, cross-section s. */
@@ -95,6 +99,7 @@ export class Stage {
     this.cues = { kick: 0, snare: 0, hat: 0, level: 0.5, build: 0, drop: false, downbeat: false, phrase: false };
     this.buildEnvironment(opts);
     this.buildStage();
+    this.buildRunway();
     this.buildRoof();
     this.buildScreens();
     this.buildDJ();
@@ -133,7 +138,7 @@ export class Stage {
     // deck: LED fascia on the front face, glossy flooring on top
     this.fascia = canvasTexture(1024, 32);
     this.fascia.t.wrapS = THREE.RepeatWrapping;
-    const fasciaMat = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ffffff', emissiveMap: this.fascia.t, emissiveIntensity: 1.2, roughness: 0.5 });
+    const fasciaMat = this.fasciaMat = new THREE.MeshStandardMaterial({ color: '#111', emissive: '#ffffff', emissiveMap: this.fascia.t, emissiveIntensity: 1.2, roughness: 0.5 });
     const top = material('floor', '#121216', { roughness: 0.35, metalness: 0.3, repeat: 8, envMapIntensity: 0.35, size: getTextureQuality().floor });
     const deck = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 3, 96, 1, false, -Math.PI / 2, Math.PI), [fasciaMat, top, top]);
     deck.position.y = 1.5; deck.receiveShadow = true;
@@ -177,6 +182,31 @@ export class Stage {
     for (let i = 0; i <= 8; i++) { const p = new THREE.CylinderGeometry(0.12, 0.12, 46, 6); p.translate(-48 + i * 12, 23, -21.6); pipes.push(p); }
     for (let j = 0; j <= 4; j++) { const p = new THREE.CylinderGeometry(0.1, 0.1, 96, 6); p.rotateZ(Math.PI / 2); p.translate(0, 2 + j * 11, -21.6); pipes.push(p); }
     g.add(new THREE.Mesh(mergeGeometries(pipes), material('metal', '#55565c')));
+  }
+
+  /** Catwalk from the stage front into the crowd, ending in a round B-stage. */
+  buildRunway() {
+    const g = this.stage, { HALF, B_Z, B_STAGE_R } = RUNWAY;
+    const zStart = 20.5, zEnd = B_Z + 32;        // stage-local (stage group sits at world z = -32)
+    const len = zEnd - zStart;
+    const sideTex = this.fascia.t.clone(); sideTex.repeat.set(3, 1);
+    const sideMat = this.fasciaMat.clone(); sideMat.emissiveMap = sideTex;
+    const top = material('floor', '#121216', { roughness: 0.32, metalness: 0.3, repeat: [1, 6], envMapIntensity: 0.35, size: getTextureQuality().floor });
+    const dark = material('metal', '#141418');
+    const walk = new THREE.Mesh(new THREE.BoxGeometry(HALF * 2, 3, len), [sideMat, sideMat, top, dark, dark, dark]);
+    walk.position.set(0, 1.5, zStart + len / 2); walk.receiveShadow = true;
+    g.add(walk);
+    const ringTex = this.fascia.t.clone(); ringTex.repeat.set(2, 1);
+    const ringMat = this.fasciaMat.clone(); ringMat.emissiveMap = ringTex;
+    const bTop = material('floor', '#121216', { roughness: 0.32, metalness: 0.3, repeat: 3, envMapIntensity: 0.35 });
+    const bstage = new THREE.Mesh(new THREE.CylinderGeometry(B_STAGE_R, B_STAGE_R, 3, 72), [ringMat, bTop, bTop]);
+    bstage.position.set(0, 1.5, zEnd); bstage.receiveShadow = true;
+    g.add(bstage);
+    // glowing edge strips along the runway and round the B-stage
+    this.runwayGlow = new THREE.MeshBasicMaterial({ color: '#00e5ff' });
+    for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, len - 2), this.runwayGlow); st.position.set(sx * (HALF - 0.04), 3.03, zStart + (len - 2) / 2); g.add(st); }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(B_STAGE_R - 0.04, 0.05, 6, 96), this.runwayGlow);
+    ring.rotation.x = Math.PI / 2; ring.position.set(0, 3.03, zEnd); g.add(ring);
   }
 
   buildRoof() {
@@ -294,7 +324,7 @@ export class Stage {
     const shot = Math.floor(show.beat / 8) % 3, cam = this.imagCam;
     const djHead = new THREE.Vector3(); this.dj.userData.head.getWorldPosition(djHead);
     if (shot === 1) { cam.position.set(Math.sin(t * 0.2) * 6, 7, -20); cam.lookAt(0, 3, 25); cam.fov = 40; }                 // crowd shot from the stage
-    else { cam.position.set(Math.sin(t * 0.3) * 2.5 + (shot ? 3 : -2), djHead.y - 0.5, djHead.z + 14); cam.lookAt(djHead.x, djHead.y - (shot ? 3 : 1.2), djHead.z); cam.fov = shot ? 30 : 18; } // DJ close-up / mid shot
+    else { cam.position.set(djHead.x + Math.sin(t * 0.3) * 1.2 + (shot ? 1.5 : -1), djHead.y + 0.2, djHead.z + (shot ? 9 : 5.5)); cam.lookAt(djHead.x, djHead.y - (shot ? 0.8 : 0.35), djHead.z); cam.fov = shot ? 28 : 20; } // DJ close-up / mid shot
     cam.updateProjectionMatrix();
     for (const s of this.imagScreens) s.visible = false; // no feedback loop
     const prev = renderer.getRenderTarget();
@@ -325,7 +355,8 @@ export class Stage {
 
   buildDJ() {
     const g = new THREE.Group();
-    g.position.set(0, 3, -6.5);
+    g.position.set(0, 3, 6);
+    g.scale.setScalar(BOOTH_SCALE);
     this.stage.add(g);
     this.djGroup = g;
     // booth: riser + table with LED front, two decks, mixer and laptop
@@ -360,6 +391,77 @@ export class Stage {
     this.dj.scale.setScalar(DJ_SCALE);
     this.dj.position.set(0, 1, 0.2);
     g.add(this.dj);
+    this.buildWalkPath();
+  }
+
+  /** World-space path from the booth, round the side of the decks, down the runway to the B-stage. */
+  buildWalkPath() {
+    this.stage.updateMatrixWorld(true);
+    const booth = this.dj.getWorldPosition(new THREE.Vector3());
+    const B = RUNWAY.B_Z, y = 3;
+    this.walkPath = [booth, new THREE.Vector3(2.6, y, booth.z + 0.05), new THREE.Vector3(2.6, y, booth.z + 2.7), new THREE.Vector3(0.6, y, booth.z + 7), new THREE.Vector3(0, y, -10.5), new THREE.Vector3(0, y, B - 2.5), new THREE.Vector3(0, y, B - 0.8)];
+    this.walkLen = [0];
+    for (let i = 1; i < this.walkPath.length; i++) this.walkLen.push(this.walkLen[i - 1] + this.walkPath[i].distanceTo(this.walkPath[i - 1]));
+    this.events = [];
+  }
+
+  /** Point and heading at fraction s (0 = booth, 1 = B-stage) of the walk. */
+  walkAt(s) {
+    const L = this.walkLen, total = L[L.length - 1], d = Math.max(0, Math.min(1, s)) * total;
+    let i = 1; while (i < L.length - 1 && L[i] < d) i++;
+    const a = this.walkPath[i - 1], b = this.walkPath[i], f = (d - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]);
+    return { pos: a.clone().lerp(b, f), dir: Math.atan2(b.x - a.x, b.z - a.z) };
+  }
+
+  /** Where the performer is in the show (same on every screen: driven by the show clock). */
+  performerState(show) {
+    const barPos = show.barPos ?? show.songT / 1.875, barSec = show.barSec || 1.875;
+    const T = this.walkLen[this.walkLen.length - 1] / WALK_SPEED / barSec; // walk time in bars
+    for (const w of WALKOUTS) {
+      if (barPos >= w.arrive - T && barPos < w.arrive) return { phase: 'out', s: (barPos - (w.arrive - T)) / T };
+      if (barPos >= w.arrive && barPos < w.back) return { phase: 'hype', s: 1, since: barPos - w.arrive };
+      if (barPos >= w.back && barPos < w.back + T) return { phase: 'back', s: 1 - (barPos - w.back) / T };
+    }
+    return { phase: 'booth', s: 0 };
+  }
+
+  /** Performer: at the decks, walking the runway, or hyping the crowd on the B-stage. */
+  updatePerformer(dt, show, cues, t, players = []) {
+    const ps = this.performerState(show), u = this.dj.userData;
+    if (ps.phase !== this.lastPhase) {
+      if (ps.phase === 'hype') this.events.push('bstage');
+      this.lastPhase = ps.phase;
+    }
+    this.performer = ps;
+    if (ps.phase === 'booth') {
+      this.dj.position.set(0, 1, 0.2); this.dj.rotation.y = 0;
+      return this.animateDJ(dt, show, cues, t);
+    }
+    this.djGroup.position.y = 3;
+    const { pos, dir } = this.walkAt(ps.s);
+    this.dj.position.copy(this.djGroup.worldToLocal(pos.clone()));
+    const bar = Math.floor(show.beat / 4), beatIdx = Math.floor(show.beat);
+    if (ps.phase === 'hype') {
+      // face a fan who is close to the B-stage, otherwise work each side of the crowd in turn
+      const djW = pos, near = players.filter(p => Math.hypot(p.x - djW.x, p.z - djW.z) < 11).sort((a, b) => Math.hypot(a.x - djW.x, a.z - djW.z) - Math.hypot(b.x - djW.x, b.z - djW.z))[0];
+      const yaw = near ? Math.atan2(near.x - djW.x, near.z - djW.z) : [0, 1.3, -1.3, 0.6, -0.6, 0][bar % 6];
+      let d = yaw - this.dj.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.dj.rotation.y += d * Math.min(1, dt * 4);
+      if (bar !== this.lastHypeBar) {
+        this.lastHypeBar = bar;
+        playEmote(this.dj, near && bar % 2 ? 'wave' : ['cheer', 'clap', 'dance', 'heart', 'thumbs', 'wave'][bar % 6]);
+        if (bar % 4 === 0 && ps.since > 0.5) this.events.push('bstageSmall');
+      }
+      if (cues.dropAge < 1) playEmote(this.dj, 'cheer');
+      animateAvatar(this.dj, dt, show.beat, false, 1.2);
+    } else {
+      // jog along the runway, waving to the crowd
+      let d = (ps.phase === 'out' ? dir : dir + Math.PI) - this.dj.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.dj.rotation.y += d * Math.min(1, dt * 8);
+      u.emote = null;
+      animateAvatar(this.dj, dt, show.beat, true, 1);
+      if (beatIdx % 8 < 4) { u.armR.shoulder.rotation.z = 2.5; u.armR.elbow.rotation.z = Math.sin(t * 10) * 0.4; u.armR.shoulder.rotation.x = 0; }
+    }
   }
 
   buildLasers() {
@@ -425,8 +527,9 @@ export class Stage {
     this.npcs = [];
     for (let i = 0; i < count; i++) {
       const a = buildAvatar(randomAvatar());
-      const ang = Math.random() * Math.PI - Math.PI, r = 14 + Math.random() * 24;
-      a.position.set(Math.cos(ang) * r * 1.3, 0, -4 + Math.random() * 30);
+      do { const ang = Math.random() * Math.PI - Math.PI, r = 14 + Math.random() * 24; a.position.set(Math.cos(ang) * r * 1.3, 0, -4 + Math.random() * 30); }
+      while ((Math.abs(a.position.x) < RUNWAY.W + 1 && a.position.z < RUNWAY.B_Z) || Math.hypot(a.position.x, a.position.z - RUNWAY.B_Z) < RUNWAY.B_R + 1);
+      a.userData.baseYaw = Math.atan2(-a.position.x, -32 - a.position.z);
       a.rotation.y = Math.atan2(-a.position.x, -32 - a.position.z);
       a.userData.offset = Math.random() * 0.2;
       a.userData.hype = 0.6 + Math.random() * 0.6;
@@ -531,6 +634,7 @@ export class Stage {
     if (beatIdx !== this.lastBoothBeat) { this.lastBoothBeat = beatIdx; this.drawBooth(t, cues); }
 
     this.deckEdge.material.color.copy(this.colB).multiplyScalar(0.6 + pulse);
+    this.runwayGlow.color.copy(this.colB).multiplyScalar(0.6 + pulse);
     this.mixerKnobs.material.color.copy(this.colA);
     this.jogs.forEach(j => j.ring.material.color.copy(this.colB).multiplyScalar(0.5 + pulse));
     this.subCones.forEach(c => { c.scale.setScalar(1 + hit * 0.08); });
@@ -550,7 +654,7 @@ export class Stage {
     this.blinderMat.color.setRGB(1, 0.82, 0.55).multiplyScalar(blind * (REDUCED_MOTION ? 0.35 : 1.6)).addScalar(this.strobe * 2);
     this.hemi.intensity = 0.9 + this.strobe * 2.5;
 
-    this.animateDJ(dt, show, cues, t);
+    this.updatePerformer(dt, show, cues, t, this.players);
 
     // lasers: formation changes every bar, brightness follows the hats and snares
     const lasersOn = cues.level >= 0.7 && !sec.intermission;
@@ -614,8 +718,12 @@ export class Stage {
     }
 
     // crowd NPCs
+    const out = this.performer && this.performer.phase !== 'booth', djW = out ? this.dj.getWorldPosition(new THREE.Vector3()) : null;
     for (const n of this.npcs) {
       const u = n.userData;
+      const want = out ? Math.atan2(djW.x - n.position.x, djW.z - n.position.z) : u.baseYaw;
+      let dy = want - n.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); n.rotation.y += dy * Math.min(1, dt * 2);
+      if (out && this.performer.phase === 'hype' && !u.emote && Math.hypot(djW.x - n.position.x, djW.z - n.position.z) < 16 && Math.random() < dt * 0.5) playEmote(n, ['cheer', 'wave', 'heart'][Math.floor(Math.random() * 3)]);
       if (!u.emote && Math.random() < dt * 0.08 * cues.level) playEmote(n, ['dance', 'cheer', 'wave', 'spin', 'clap', 'laugh'][Math.floor(Math.random() * 6)]);
       animateAvatar(n, dt, show.beat + u.offset, false, cues.level * u.hype);
       n.position.y = sec.float ? 2 + Math.sin(t * 0.8 + u.offset * 30) * 1.2 : Math.max(0, n.position.y - dt * 6);

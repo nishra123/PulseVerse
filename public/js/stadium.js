@@ -6,7 +6,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { material, getTextureQuality } from './textures.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 
-const GAP = 1.05;                 // radians left open behind the stage (stage faces +z from z=-32)
+const GAP = 1.05;
+/** Runway geometry shared with the stage, the barriers and player collision (world units). */
+export const RUNWAY = { W: 3.7, R_MAIN: 24.4, B_Z: 14, B_R: 7, HALF: 2.3, B_STAGE_R: 5.5 };                 // radians left open behind the stage (stage faces +z from z=-32)
 const PHI_START = Math.PI + GAP / 2, PHI_LEN = Math.PI * 2 - GAP;
 
 function tierProfile(r0, y0, rows, tread, rise) {
@@ -189,23 +191,34 @@ export class Stadium {
   }
 
   buildBarrier() {
-    // steel crowd barricade in an arc in front of the stage
+    // steel crowd barricade: arc in front of the main stage (open where the runway
+    // passes through), along both sides of the runway, and round the B-stage
     const steel = material('metal', '#9a9ca4');
     const pieces = [];
-    const R = 24.4, cz = -32;
-    for (let i = 0; i <= 36; i++) {
-      const a = -Math.PI / 2 + (i / 36) * Math.PI;
-      const x = Math.sin(a) * R, z = cz + Math.cos(a) * R;
-      const post = new THREE.BoxGeometry(0.12, 1.15, 0.12); post.translate(x, 0.58, z); pieces.push(post);
-      if (i < 36) {
-        const a2 = -Math.PI / 2 + ((i + 1) / 36) * Math.PI;
-        const x2 = Math.sin(a2) * R, z2 = cz + Math.cos(a2) * R, len = Math.hypot(x2 - x, z2 - z);
+    const run = (pts) => {
+      for (let i = 0; i < pts.length; i++) {
+        const [x, z] = pts[i];
+        const post = new THREE.BoxGeometry(0.12, 1.15, 0.12); post.translate(x, 0.58, z); pieces.push(post);
+        if (i === pts.length - 1) break;
+        const [x2, z2] = pts[i + 1], len = Math.hypot(x2 - x, z2 - z);
         for (const h of [1.1, 0.25]) {
           const rail = new THREE.CylinderGeometry(0.04, 0.04, len, 6); rail.rotateZ(Math.PI / 2);
           rail.rotateY(-Math.atan2(z2 - z, x2 - x)); rail.translate((x + x2) / 2, h, (z + z2) / 2); pieces.push(rail);
         }
       }
-    }
+    };
+    const arc = (cx, cz, r, a0, a1, step = 1.6) => {
+      const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * r / step)), out = [];
+      for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * (i / n); out.push([cx + Math.sin(a) * r, cz + Math.cos(a) * r]); }
+      return out;
+    };
+    const { W, R_MAIN, B_Z, B_R } = RUNWAY;
+    const gap = Math.asin(W / R_MAIN);
+    run(arc(0, -32, R_MAIN, -Math.PI / 2, -gap));                     // main arc, left part
+    run(arc(0, -32, R_MAIN, gap, Math.PI / 2));                       // main arc, right part
+    const zJoin = -32 + Math.cos(gap) * R_MAIN, bJoin = Math.asin(W / B_R), zB = B_Z - Math.cos(bJoin) * B_R;
+    for (const sx of [-1, 1]) { const pts = []; for (let z = zJoin; z < zB; z += 1.8) pts.push([sx * W, z]); pts.push([sx * W, zB]); run(pts); }
+    run(arc(0, B_Z, B_R, Math.PI - bJoin, -(Math.PI - bJoin)));       // round the far side of the B-stage
     this.group.add(new THREE.Mesh(mergeGeometries(pieces), steel));
   }
 

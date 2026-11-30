@@ -12,6 +12,7 @@ import { setTextureQuality } from './textures.js';
 import { LightDirector } from './director.js';
 import { Graphics, TIERS, TIER_INFO } from './graphics.js';
 import { ShowFX } from './fx.js';
+import { RUNWAY } from './stadium.js';
 
 /** A dark concert "room" with coloured stage glow and white rig lights, pre-filtered for PBR reflections. */
 function concertEnvironment(renderer) {
@@ -858,7 +859,10 @@ function frame(now) {
 
   // frozen dev clock (screenshots): no audio flows, so light from the beat position instead
   const cues = freezeAt != null ? undefined : director.update(dt, st);
+  st.barPos = st.songT / show.BAR; st.barSec = show.BAR; // performer walk-outs follow the show clock
+  stage.players = me ? [me.obj.position, ...[...others.values()].map(o => o.obj.position)] : [];
   stage.update(dt, st, energy, t, cues);
+  for (const ev of stage.events.splice(0)) fx.bstageBurst(ev === 'bstage' ? 1.3 : 0.6); // performer on the B-stage
 
   if (st.section.name !== lastSection) {
     if (me && lastSection) bannerFor(st.section);
@@ -933,6 +937,10 @@ function updateMe(dt, st) {
   if (r > arenaRadius) { o.position.x *= arenaRadius / r; o.position.z *= arenaRadius / r; }
   const sd = Math.hypot(o.position.x, o.position.z + 32);
   if (sd < 24 && o.position.z > -32) { const k = 24 / sd; o.position.x *= k; o.position.z = (o.position.z + 32) * k - 32; }
+  // runway and B-stage are fenced off
+  const RW = RUNWAY.W + 0.25, bd = Math.hypot(o.position.x, o.position.z - RUNWAY.B_Z), BR = RUNWAY.B_R + 0.25;
+  if (Math.abs(o.position.x) < RW && o.position.z > -12 && o.position.z < RUNWAY.B_Z && bd >= BR) o.position.x = Math.sign(o.position.x || 1) * RW;
+  if (bd < BR) { const k = BR / (bd || 1); o.position.x *= k; o.position.z = RUNWAY.B_Z + (o.position.z - RUNWAY.B_Z) * k; }
 
   const floating = st.section.float;
   const ground = floating ? 2.5 + Math.sin(performance.now() / 900) * 1 : 0;
