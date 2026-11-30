@@ -68,7 +68,7 @@ function beamMaterial() {
     vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
       void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform vec3 color; uniform float opacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-      void main(){ float edge = pow(abs(dot(vN, vV)), 1.6); float along = pow(vUv.y, 1.6); float a = edge * along * opacity; gl_FragColor = vec4(color * a, a); }`,
+      void main(){ float edge = pow(abs(dot(vN, vV)), 1.6); float along = pow(clamp(vUv.y, 0.0, 1.0), 1.6); float a = edge * along * opacity; gl_FragColor = vec4(color * a, a); }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
 }

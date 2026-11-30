@@ -155,7 +155,7 @@ body.touch.chat-open .emote-bar { display: none; }
 }
 
 /* ---------- YouTube video on the stadium screen ---------- */
-#np { position: fixed; left: 0; top: 0; width: 640px; height: 360px; transform-origin: 0 0; pointer-events: none !important; z-index: 0; background: #000; }
+#np { position: fixed; left: 0; top: 0; width: 640px; height: 360px; transform-origin: 0 0; pointer-events: none !important; z-index: 0; visibility: hidden; }
 #np.tappable { pointer-events: auto !important; z-index: 9; }
 #np iframe, #yt-mount { width: 640px; height: 360px; display: block; border: 0; }
 #np-tap { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 6; padding: 14px 22px; border: 0; border-radius: 999px; font-weight: 800; color: #120624; background: linear-gradient(90deg, var(--accent), var(--hot)); box-shadow: 0 0 30px rgba(255, 61, 242, 0.5); }

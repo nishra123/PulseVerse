@@ -506,8 +506,12 @@ function placeVideo() {
   const iw = Math.max(0, Math.min(innerWidth, Math.max(...xs)) - Math.max(0, Math.min(...xs)));
   const ih = Math.max(0, Math.min(innerHeight, Math.max(...ys)) - Math.max(0, Math.min(...ys)));
   screenVisible = bw * bh > 0 && (iw * ih) / (bw * bh) >= 0.5;
-  tile.style.visibility = iw * ih > 0 ? 'visible' : 'hidden';
-  tile.style.transform = quadMatrix(VW, VH, pts);
+  // guard against near-degenerate projections (screen seen almost edge-on) that would stretch the player
+  const area = Math.abs(pts.reduce((acc, p, i) => { const q = pts[(i + 1) % 4]; return acc + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  const m = quadMatrix(VW, VH, pts);
+  const ok = !/NaN|Infinity/.test(m) && area > 400 && area > bw * bh * 0.35 && bw < innerWidth * 3 && bh < innerHeight * 3;
+  tile.style.visibility = ok && iw * ih > 0 ? 'visible' : 'hidden';
+  if (ok) tile.style.transform = m;
 }
 
 // ⚙️ Graphics menu

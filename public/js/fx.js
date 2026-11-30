@@ -10,9 +10,9 @@ const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---- GPU particle system (one draw call per system) -------------------------
 const particleVS = `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vColor; varying float vAlpha;
-  void main(){ vColor = color; vAlpha = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * (420.0 / -mv.z); gl_Position = projectionMatrix * mv; }`;
+  void main(){ vColor = color; vAlpha = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = clamp(size * 420.0 / max(-mv.z, 0.5), 0.0, 256.0); gl_Position = projectionMatrix * mv; }`;
 const particleFS = `varying vec3 vColor; varying float vAlpha; uniform float soft;
-  void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, soft, d) * vAlpha; if (a < 0.003) discard; gl_FragColor = vec4(vColor * a, a); }`;
+  void main(){ float d = length(gl_PointCoord - 0.5); float a = (1.0 - smoothstep(soft, 0.5, d)) * vAlpha; /* smoothstep edges in ascending order: reversed edges are undefined on many GPUs */ if (a < 0.003) discard; gl_FragColor = vec4(vColor * a, a); }`;
 
 class Particles {
   constructor(capacity, { additive = true, soft = 0.0 } = {}) {
@@ -283,7 +283,7 @@ export class ShowFX {
     const mat = () => new THREE.ShaderMaterial({
       uniforms: { color: { value: new THREE.Color('#cfe0ff') }, opacity: { value: 0.12 } },
       vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }',
-      fragmentShader: 'uniform vec3 color; uniform float opacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float e = pow(abs(dot(vN, vV)), 2.0); float a = e * pow(1.0 - vUv.y, 1.2) * opacity; gl_FragColor = vec4(color*a, a); }',
+      fragmentShader: 'uniform vec3 color; uniform float opacity; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ float e = pow(abs(dot(vN, vV)), 2.0); float a = e * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.2) * opacity; gl_FragColor = vec4(color*a, a); }',
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
     });
     const geo = new THREE.CylinderGeometry(0.6, 9, 260, 20, 1, true); geo.translate(0, 130, 0);

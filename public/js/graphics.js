@@ -48,13 +48,23 @@ const GradeShader = {
     }`,
 };
 
+/** Replaces NaN/Inf pixels with black before bloom, so one bad pixel can't be blurred across the screen. */
+const SanitizeShader = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(min(c.rgb, vec3(64.0)), c.a); }`,
+};
+
 export class Graphics {
   constructor(renderer, scene, camera, { mobile, onTier } = {}) {
     Object.assign(this, { renderer, scene, camera, mobile, onTier });
     this.mode = 'auto';
     this.tier = mobile ? 'medium' : 'high';
     this.ceiling = mobile ? 'high' : 'ultra'; // auto never goes above this
-    this.perf = { frames: 0, since: performance.now(), good: 0 };
+    this.perf = { frames: 0, since: performance.now(), good: 0, bad: 0 };
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
 
@@ -70,8 +80,8 @@ export class Graphics {
     const prev = this.tier;
     this.tier = tier;
     const s = SPEC[tier], r = this.renderer;
-    this.ratio = Math.min(devicePixelRatio || 1, s.maxRatio);
-    r.setPixelRatio(this.ratio);
+    const ratio = Math.min(devicePixelRatio || 1, s.maxRatio);
+    if (ratio !== this.ratio) { this.ratio = ratio; r.setPixelRatio(ratio); r.setSize(innerWidth, innerHeight, false); }
     if (r.shadowMap.enabled !== !!s.shadows) {
       r.shadowMap.enabled = !!s.shadows;
       this.scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
@@ -87,6 +97,7 @@ export class Graphics {
     const c = this.composer = new EffectComposer(this.renderer, rt);
     c.setPixelRatio(this.ratio);
     c.addPass(new RenderPass(this.scene, this.camera));
+    c.addPass(new ShaderPass(SanitizeShader));
     if (s.ao) {
       this.ao = new GTAOPass(this.scene, this.camera, w, h);
       this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.1 });
@@ -127,8 +138,9 @@ export class Graphics {
     p.frames = 0; p.since = now;
     if (this.mode !== 'auto') return;
     const i = TIERS.indexOf(this.tier), ceil = TIERS.indexOf(this.ceiling);
-    if (this.fps < 28 && i > 1) { p.good = 0; this.apply(TIERS[i - 1]); }           // never auto-drops to battery
-    else if (this.fps > 55 && i < ceil) { if (++p.good >= 3) { p.good = 0; this.apply(TIERS[i + 1]); } }
-    else p.good = 0;
+    // Each switch rebuilds render targets, so avoid flip-flopping: step down only after two slow
+    // readings in a row, and never step back up after having stepped down this session.
+    if (this.fps < 26 && i > 1) { if (++p.bad >= 2) { p.bad = 0; p.good = 0; this.steppedDown = true; this.apply(TIERS[i - 1]); } }
+    else { p.bad = 0; if (!this.steppedDown && this.fps > 57 && i < ceil) { if (++p.good >= 4) { p.good = 0; this.apply(TIERS[i + 1]); } } else p.good = 0; }
   }
 }
